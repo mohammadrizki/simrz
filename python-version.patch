@@ -1,0 +1,26 @@
+diff --git a/.python-version b/.python-version
+index 93a848f..24ee5b1 100644
+--- a/.python-version
++++ b/.python-version
+@@ -1 +1 @@
+-3.15
++3.13
+diff --git a/pyproject.toml b/pyproject.toml
+index ece3ab9..c57b54c 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,12 +1,12 @@
+ [project]
+ name = "simrz"
+ version = "0.1.0"
+-description = "Add your description here"
++description = "SIMRZ - lightweight hospital information system (EMR, registration, pharmacy) built with FastAPI and HTMX"
+ readme = "README.md"
+ authors = [
+     { name = "Mohammad Rizki", email = "mohammadrizki.md@gmail.com" }
+ ]
+-requires-python = ">=3.15"
++requires-python = ">=3.12"
+ dependencies = [
+     "aiosqlite>=0.22.1",
+     "alembic>=1.20.1",

@@ -1,12 +1,12 @@
 [project]
 name = "simrz"
 version = "0.1.0"
-description = "Add your description here"
+description = "SIMRZ - lightweight hospital information system (EMR, registration, pharmacy) built with FastAPI and HTMX"
 readme = "README.md"
 authors = [
     { name = "Mohammad Rizki", email = "mohammadrizki.md@gmail.com" }
 ]
-requires-python = ">=3.15"
+requires-python = ">=3.12"
 dependencies = [
     "aiosqlite>=0.22.1",
     "alembic>=1.20.1",
