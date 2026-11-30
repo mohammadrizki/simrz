@@ -9,13 +9,21 @@
 {% endif %}
 {% endmacro %}
 
-{% macro formulir(kunjungan, aksi, label, kembali_ke_pasien, inline=false) %}
+{% macro formulir(kunjungan, aksi, label, kembali_ke_pasien, inline=false, penanda_emergensi=none) %}
 {% set url = '/rawat-jalan/' ~ kunjungan.id ~ '/' ~ aksi %}
 <form method="post" action="{{ url }}"{% if kembali_ke_pasien %} data-aksi-tahap{% endif %}
   {% if inline %}data-aksi-antrean hx-post="{{ url }}" hx-target="#tabel-antrean"
   hx-swap="none" hx-disabled-elt="find button" hx-sync="this:drop"{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+  {% if penanda_emergensi is not none %}<input type="hidden" name="aktif" value="{{ 'true' if penanda_emergensi else 'false' }}">{% endif %}
   {% if kembali_ke_pasien and aksi != 'mulai-periksa' %}<input type="hidden" name="kembali" value="pasien">{% endif %}
   <button class="{{ 'text-red-700' if aksi == 'batal' else 'text-teal-800' }}{{ ' rounded-lg border border-slate-300 px-3 py-2 font-semibold hover:bg-slate-50' if kembali_ke_pasien else '' }}">{{ label }}</button>
 </form>
+{% endmacro %}
+
+
+{% macro lencana_emergensi(kunjungan) %}
+{% if kunjungan.emergensi %}
+<span class="mt-1 inline-block rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-800">Emergensi</span>
+{% endif %}
 {% endmacro %}

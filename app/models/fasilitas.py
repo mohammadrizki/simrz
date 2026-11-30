@@ -54,3 +54,10 @@ class PenempatanDokter(Base):
     unit_layanan_id: Mapped[int] = mapped_column(ForeignKey("unit_layanan.id"))
     dokter_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
     aktif: Mapped[bool] = mapped_column(default=True)
+
+
+class AksesUnitPetugas(Base):
+    __tablename__ = "akses_unit_petugas"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True)
+    unit_layanan_id: Mapped[int] = mapped_column(ForeignKey("unit_layanan.id"), primary_key=True)

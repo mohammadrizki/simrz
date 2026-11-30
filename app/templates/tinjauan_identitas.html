@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+
+{% block title %}Tinjauan Identitas — SIMRZ{% endblock %}
+
+{% block content %}
+<h1 class="text-xl font-semibold">Tinjauan Identitas</h1>
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-left text-sm" aria-label="Tinjauan duplikat rekam pasien">
+    <thead class="bg-slate-50 text-slate-700"><tr>
+      <th scope="col" class="px-3 py-2.5">Rekam sementara</th>
+      <th scope="col" class="px-3 py-2.5">Rekam pembanding</th>
+      <th scope="col" class="px-3 py-2.5">Pengajuan dan status</th>
+      <th scope="col" class="px-3 py-2.5">Keputusan</th>
+    </tr></thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for tinjauan, sementara, kandidat in rows %}
+      <tr class="align-top">
+        <td class="px-3 py-3"><a class="text-teal-800 hover:underline" href="/pasien/{{ sementara.id }}">{{ sementara.no_rm }} · {{ sementara.nama_lengkap }}</a></td>
+        <td class="px-3 py-3"><a class="text-teal-800 hover:underline" href="/pasien/{{ kandidat.id }}">{{ kandidat.no_rm }} · {{ kandidat.nama_lengkap }}</a></td>
+        <td class="px-3 py-3">
+          <p class="font-medium">{{ tinjauan.status|replace('_', ' ')|capitalize }}</p>
+          <p class="text-xs text-slate-600">{{ waktu_kunjungan(tinjauan.diajukan_at) }}</p>
+          {% if sementara.dasar_identitas == 'tidak_dikenal' and kandidat.nik %}
+          <a href="/pasien/{{ sementara.id }}/identitas/bandingkan?dengan={{ kandidat.id }}" class="font-medium text-teal-800 hover:underline">Bandingkan kedua rekam</a>
+          {% endif %}
+        </td>
+        <td class="px-3 py-3">
+          {% if tinjauan.status == 'menunggu' %}
+          <details>
+            <summary class="cursor-pointer font-semibold text-teal-800">Catat keputusan</summary>
+            <form method="post" action="/tinjauan-identitas/{{ tinjauan.id }}" class="mt-2 space-y-2">
+              <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+              <label class="grid gap-1">Hasil peninjauan
+                <select name="keputusan" required class="rounded-lg border border-slate-300 p-2">
+                  <option value="">Pilih keputusan</option>
+                  <option value="orang_sama">Orang yang sama</option>
+                  <option value="orang_berbeda">Orang berbeda</option>
+                </select>
+              </label>
+              <label class="grid gap-1">Alasan
+                <textarea name="alasan" rows="2" maxlength="250" required class="rounded-lg border border-slate-300 p-2"></textarea>
+              </label>
+              <button class="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800">Simpan keputusan</button>
+            </form>
+          </details>
+          {% else %}
+          <p class="break-words">{{ tinjauan.alasan }}</p>
+          {% if tinjauan.status == 'orang_sama' %}
+          <a href="/tinjauan-identitas/{{ tinjauan.id }}/pratinjau" class="font-medium text-teal-800 hover:underline">Pratinjau konsolidasi</a>
+          {% endif %}
+          <p class="text-xs text-slate-600">{{ waktu_kunjungan(tinjauan.ditinjau_at) }}</p>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="px-3 py-4 text-slate-600">Belum ada pengajuan tinjauan.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -12,14 +12,17 @@
 {% set loket = role in ('admin', 'registrar') %}
 {% set pembimbing = role in ('admin', 'teacher') %}
 {% set staf = klinis or loket or role == 'pharmacist' %}
-{% set beranda = '/mahasiswa' if role == 'student' else ('/rawat-jalan' if role == 'registrar' else ('/farmasi' if role == 'pharmacist' else '/')) %}
+{% set beranda = '/mahasiswa' if role == 'student' else ('/rawat-jalan' if role == 'registrar' else ('/farmasi' if role == 'pharmacist' else ('/penunjang/' ~ role if role in ('laboratorium', 'radiologi') else '/'))) %}
 {% set layanan = [] %}
 {% if klinis or loket %}{% set layanan = layanan + [('rawat_jalan', '/rawat-jalan', 'Antrean Pasien')] %}{% endif %}
 {% if loket %}{% set layanan = layanan + [('pendaftaran', '/pendaftaran', 'Pendaftaran')] %}{% endif %}
 {% if klinis or loket %}{% set layanan = layanan + [('poli', '/pasien', 'Pasien')] %}{% endif %}
-{% if staf %}{% set layanan = layanan + [('igd', '/igd', 'IGD'), ('rawat_inap', '/rawat-inap', 'Rawat Inap'), ('farmasi', '/farmasi', 'Farmasi')] %}{% endif %}
+{% if staf %}{% set layanan = layanan + [('igd', '/igd', 'IGD'), ('rawat_inap', '/rawat-inap', 'Rawat Inap')] %}{% endif %}
+{% if role in ('admin', 'pharmacist') %}{% set layanan = layanan + [('farmasi', '/farmasi', 'Farmasi')] %}{% endif %}
+{% if role in ('admin', 'laboratorium') %}{% set layanan = layanan + [('laboratorium', '/penunjang/laboratorium', 'Laboratorium')] %}{% endif %}
+{% if role in ('admin', 'radiologi') %}{% set layanan = layanan + [('radiologi', '/penunjang/radiologi', 'Radiologi')] %}{% endif %}
 {% set pendidikan = [('mahasiswa', '/mahasiswa', 'Pasien Saya')] if role == 'student' else ([('akses', '/pembimbing/akses', 'Akses Chart Mahasiswa')] if pembimbing else []) %}
-{% set pengaturan = [('fasilitas', '/fasilitas', 'Master Fasilitas')] if role == 'admin' else [] %}
+{% set pengaturan = [('fasilitas', '/fasilitas', 'Master Fasilitas'), ('tinjauan_identitas', '/tinjauan-identitas', 'Tinjauan Identitas')] if role == 'admin' else [] %}
 {% set pintasan = layanan[:3] if klinis or loket else (pendidikan if role == 'student' else ([('farmasi', '/farmasi', 'Farmasi')] if role == 'pharmacist' else [])) %}
 
 {% macro link(item, kelas='workspace-nav-link') %}
@@ -106,7 +109,10 @@
     {% endif %}
     {% set contextual_actions %}{% block ribbon %}{% endblock %}{% endset %}
     {% if contextual_actions|trim %}<div class="workspace-actions">{{ contextual_actions }}</div>{% endif %}
-    <div class="space-y-4">{% block content %}{% endblock %}</div>
+    <div class="workspace-panel-layout">
+      <div class="workspace-primary min-w-0 space-y-4">{% block content %}{% endblock %}</div>
+      {% block right_sidebar %}{% endblock %}
+    </div>
   </main>
 
   <footer class="workspace-footer">

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Stok opname · SIMRZ{% endblock %}
+{% block content %}
+<section class="max-w-xl space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+  <h1 class="text-xl font-semibold">Stok opname batch</h1>
+  <p class="text-sm">{{ nama }} · {{ unit }} · Batch {{ batch.nomor_batch }}</p>
+  <p class="text-sm">Saldo sistem <strong>{{ batch.saldo }} {{ stok.satuan }}</strong></p>
+  <form method="post" class="grid gap-3 text-sm">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="id_permintaan" value="{{ id_permintaan }}">
+    <input type="hidden" name="mutasi_awal" value="{{ mutasi_terakhir }}">
+    <label class="grid gap-1">Jumlah hasil hitung fisik ({{ stok.satuan }})
+      <input name="saldo_hitung" type="number" min="0" max="2147483647" required class="rounded-lg border border-slate-300 p-2">
+    </label>
+    <label class="grid gap-1">Alasan atau referensi
+      <textarea name="catatan" maxlength="200" rows="2" required class="rounded-lg border border-slate-300 p-2"></textarea>
+    </label>
+    <button class="w-fit rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Simpan stok opname</button>
+  </form>
+  <a href="/farmasi/stok" class="text-sm text-teal-800 underline">Kembali ke stok obat</a>
+</section>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+
+{% block title %}Antrean {{ jenis|capitalize }} · SIMRZ{% endblock %}
+{% block content %}
+<h1 class="mb-4 text-xl font-semibold">Antrean {{ jenis|capitalize }}</h1>
+<div id="antrean-penunjang" class="overflow-x-auto rounded-xl border border-slate-200 bg-white"
+     hx-get="/penunjang/{{ jenis }}" hx-trigger="every 20s" hx-select="#antrean-penunjang" hx-swap="outerHTML">
+  <table class="w-full text-left text-sm">
+    <thead class="bg-slate-50">
+      <tr><th scope="col" class="p-3">Pasien</th><th scope="col">Unit pengirim</th><th scope="col">Pemeriksaan</th><th scope="col">Diminta</th><th scope="col">Status</th><th scope="col">Aksi</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for order, pasien, kunjungan in antrean %}
+      <tr>
+        <th scope="row" class="p-3">{{ pasien.nama_lengkap }}<span class="block text-xs font-normal text-slate-600">{{ pasien.no_rm }}</span></th>
+        <td class="pr-3">{{ kunjungan.poli or 'Belum tercatat' }}</td>
+        <td class="pr-3">{{ order.pemeriksaan }}</td>
+        <td class="pr-3">{{ waktu_kunjungan(order.dibuat_at) }}</td>
+        <td class="pr-3">{{ order.status|capitalize }}</td>
+        <td class="pr-3">
+          {% if order.status == 'menunggu' %}
+          <form method="post" action="/penunjang/{{ jenis }}/{{ order.id }}/status">
+            <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+            <input type="hidden" name="status" value="diproses">
+            <button class="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Mulai proses</button>
+          </form>
+          {% else %}
+          <a href="/penunjang/{{ jenis }}/{{ order.id }}/hasil" class="font-semibold text-teal-800 underline">Isi hasil</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="p-4 text-slate-600">Tidak ada permintaan aktif.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

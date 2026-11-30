@@ -24,12 +24,14 @@ Modular monolith for Indonesian healthcare facilities, built around outpatient w
 ## Tech stack
 
 - **Backend:** FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic Settings
-- **Database:** SQLite for development (`aiosqlite`); PostgreSQL-ready (JSONB variant already used for notes)
+- **Database:** PostgreSQL with `asyncpg` for development and deployment. The existing automated tests use isolated SQLite databases.
 - **Frontend:** Jinja2 templates, HTMX, Tailwind CSS 3, Preline, Tiptap, bundled with Vite
 
 ## Getting started
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 20+.
+For an existing SQLite installation, keep its current connection until a data transfer has been planned and verified. Alembic applies the schema to the configured database. Moving existing patients, accounts, and clinical records requires a separate data transfer.
+
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 20+, and a running PostgreSQL instance. Create a development database and a PostgreSQL role that owns it before running Alembic.
 
 ```bash
 git clone https://github.com/mohammadrizki/simrz.git
@@ -37,12 +39,13 @@ cd simrz
 
 # 1. Configuration
 cp .env.example .env
-#    then set SECRET_KEY to a long random value (see .env.example)
+#    set DATABASE_URL to the PostgreSQL database and role you created
+#    set SECRET_KEY to a long random value (see .env.example)
 
 # 2. Python dependencies
 uv sync
 
-# 3. Database schema
+# 3. Database schema (use a fresh PostgreSQL database for a new installation)
 uv run alembic upgrade head
 
 # 4. Frontend assets (generates ./static, which is not committed)
@@ -83,7 +86,7 @@ static/                build output (generated, git-ignored)
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DATABASE_URL` | `sqlite+aiosqlite:///./simrs.db` | For PostgreSQL use `postgresql+asyncpg://...` and add `asyncpg` |
+| `DATABASE_URL` | `postgresql+asyncpg://simrz:change-me@localhost:5432/simrz` in `.env.example` | Set this to your PostgreSQL connection URL. Existing installations can still use their SQLite URL during transition. |
 
 ## Security notes
 

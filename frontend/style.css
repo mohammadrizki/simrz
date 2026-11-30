@@ -242,6 +242,36 @@
 }
 .workspace-main:focus { outline: none; }
 
+.workspace-panel-layout:has(> .workspace-right-sidebar:not([hidden])) {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 64rem) {
+  .workspace-panel-layout:has(> .workspace-right-sidebar:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 28vw, 22rem);
+    align-items: start;
+  }
+
+  .workspace-right-sidebar {
+    position: sticky;
+    top: calc(var(--workspace-top) + 1rem);
+  }
+
+  .workspace-right-sidebar-form {
+    max-height: calc(100dvh - var(--workspace-top) - var(--workspace-bottom) - 2rem);
+  }
+
+  .workspace-right-sidebar-form > :is(header, footer) {
+    flex-shrink: 0;
+  }
+}
+
+@media print {
+  .workspace-panel-layout:has(> .workspace-right-sidebar:not([hidden])) { display: block; }
+  .workspace-right-sidebar { display: none !important; }
+}
+
 .workspace-skip {
   position: fixed;
   z-index: 50;

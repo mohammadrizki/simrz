@@ -1,18 +1,21 @@
 import json
 from decimal import Decimal
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import or_, select, update
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_user, verify_csrf
 from app.database import get_db
-from app.models import CatatanSOAP, Diagnosis, Kunjungan, Lokasi, Pasien, PenempatanDokter, Role, TandaVital, User
-from app.routers import rawat_jalan
-from app.services import pemeriksaan
+from app.models import CatatanSOAP, Diagnosis, KatalogICD, Kunjungan, Lokasi, Pasien, PenempatanDokter, PermintaanPenunjang, Resep, Role, TandaVital, TautanIdentitas, TelaahResep, TinjauanDuplikat, Triase, User
+from app.routers import farmasi, penunjang, rawat_jalan
+from app.services import cakupan_petugas as cakupan
+from app.services import identitas_pasien, konsolidasi_pasien, pemeriksaan
 from app.services.fasilitas import dokter_aktif_per_unit
 from app.services.kunjungan import cppt_pertama, kronologi, mulai_periksa_tercatat
 from app.services.workflow import log
@@ -20,6 +23,7 @@ from app.templating import templates
 from app.utils.tiptap_renderer import render_tiptap_node
 
 router = APIRouter()
+admin_identitas = require_user(Role.ADMIN)
 otorisasi_diagnosis = require_user(*pemeriksaan.PERAN_DIAGNOSIS)
 
 
@@ -57,15 +61,35 @@ async def tampilkan_pasien(
     koreksi_vital: int | None = None,
     koreksi_diagnosis: int | None = None,
 ):
-    pasien = await db.get(Pasien, pasien_id)
+    pasien = await db.scalar(select(Pasien).where(
+        Pasien.id == pasien_id, cakupan.pasien_diizinkan(Pasien.id, user),
+    ))
     if pasien is None:
         raise HTTPException(404, "Pasien tidak ditemukan.")
+
+    rekam_rujukan = (await db.execute(
+        select(Pasien.id, Pasien.no_rm)
+        .join(TinjauanDuplikat, TinjauanDuplikat.kandidat_id == Pasien.id)
+        .join(TautanIdentitas, TautanIdentitas.tinjauan_id == TinjauanDuplikat.id)
+        .where(TautanIdentitas.sementara_id == pasien_id, TautanIdentitas.aktif.is_(True),
+               cakupan.pasien_diizinkan(Pasien.id, user))
+    )).one_or_none()
+
+    rekam_tertaut = (await db.execute(
+        select(Pasien.id, Pasien.no_rm)
+        .join(TautanIdentitas, TautanIdentitas.sementara_id == Pasien.id)
+        .join(TinjauanDuplikat, TinjauanDuplikat.id == TautanIdentitas.tinjauan_id)
+        .where(TinjauanDuplikat.kandidat_id == pasien_id, TautanIdentitas.aktif.is_(True),
+               cakupan.pasien_diizinkan(Pasien.id, user))
+        .order_by(Pasien.no_rm)
+    )).all()
 
     riwayat = (await db.execute(
         select(Kunjungan, Lokasi.nama.label("lokasi"), User.nama_lengkap.label("dokter"))
         .join(Lokasi, Lokasi.id == Kunjungan.lokasi_id)
         .outerjoin(User, User.id == Kunjungan.dokter_id)
-        .where(Kunjungan.pasien_id == pasien_id, Kunjungan.jenis == "rawat_jalan")
+        .where(Kunjungan.pasien_id == pasien_id, Kunjungan.jenis == "rawat_jalan",
+               cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
         .order_by(Kunjungan.masuk_at.desc(), Kunjungan.id.desc())
     )).all()
     terpilih = next((row for row in riwayat if row.Kunjungan.id == kunjungan_id), None)
@@ -76,6 +100,8 @@ async def tampilkan_pasien(
     boleh_baca = user.role in rawat_jalan.PERAN_KLINIS
     kunjungan_aktif = terpilih is not None and terpilih.Kunjungan.status in rawat_jalan.STATUS_AKTIF
     boleh_tulis = kunjungan_aktif and boleh_baca
+    kunjungan_selesai = terpilih is not None and terpilih.Kunjungan.status == "selesai"
+    boleh_koreksi = boleh_baca and (kunjungan_aktif or kunjungan_selesai)
     boleh_daftar = user.role in (Role.REGISTRAR, Role.ADMIN)
     kandidat_dpjp = []
     boleh_kelola_dpjp = boleh_daftar and kunjungan_aktif and terpilih.Kunjungan.unit_layanan_id is not None
@@ -88,7 +114,7 @@ async def tampilkan_pasien(
         )).all()
     boleh_diagnosis = user.role in pemeriksaan.PERAN_DIAGNOSIS
     if koreksi_vital is not None or koreksi_diagnosis is not None:
-        if not boleh_tulis or (koreksi_diagnosis is not None and not boleh_diagnosis):
+        if not boleh_koreksi or (koreksi_diagnosis is not None and not boleh_diagnosis):
             raise HTTPException(403, "Anda tidak dapat mengoreksi catatan ini.")
     ip = request.client.host if request.client else None
     catatan = []
@@ -104,6 +130,33 @@ async def tampilkan_pasien(
         diagnosis = await pemeriksaan.diagnosis_kunjungan(db, kunjungan_id)
         for bagian in ("catatan_soap", "tanda_vital", "diagnosis"):
             await log(db, user, "view", bagian, None, pasien_id, ip)
+    permintaan_penunjang = []
+    if terpilih and boleh_baca:
+        permintaan_penunjang = (await db.execute(
+            select(PermintaanPenunjang, User.nama_lengkap)
+            .outerjoin(User, User.id == PermintaanPenunjang.hasil_oleh_id)
+            .where(PermintaanPenunjang.kunjungan_id == kunjungan_id)
+            .order_by(PermintaanPenunjang.id.desc())
+        )).all()
+        for permintaan, _ in permintaan_penunjang:
+            if permintaan.hasil_at is not None:
+                await log(db, user, "view_result", "permintaan_penunjang", permintaan.id, pasien_id, ip)
+    daftar_resep = []
+    if terpilih and boleh_baca:
+        catatan_telaah = (select(TelaahResep.catatan).where(TelaahResep.resep_id == Resep.id)
+                          .order_by(TelaahResep.id.desc()).limit(1).scalar_subquery())
+        daftar_resep = (await db.execute(
+            select(Resep, User.nama_lengkap, catatan_telaah).join(User, User.id == Resep.penulis_id)
+            .where(Resep.kunjungan_id == kunjungan_id).order_by(Resep.id.desc())
+        )).all()
+    riwayat_triase = []
+    if terpilih and boleh_baca:
+        riwayat_triase = (await db.execute(
+            select(Triase, User.nama_lengkap).join(User, User.id == Triase.petugas_id)
+            .where(Triase.kunjungan_id == kunjungan_id).order_by(Triase.id.desc())
+        )).all()
+        await log(db, user, "view", "triase", riwayat_triase[0].Triase.id if riwayat_triase else None,
+                  pasien_id, ip)
     perjalanan = []
     cppt_awal = None
     if terpilih:
@@ -119,14 +172,23 @@ async def tampilkan_pasien(
               kunjungan_id if terpilih else pasien_id, pasien_id, ip)
     await db.commit()
 
-    return templates.TemplateResponse(request=request, name="pasien.html", context={
+    return templates.TemplateResponse(request=request, name="pasien.html", headers={"Cache-Control": "no-store"}, context={
         "active_menu": "poli",
         "pasien": pasien,
         "riwayat": riwayat,
+        "rekam_tertaut": rekam_tertaut,
+        "rekam_rujukan": rekam_rujukan,
         "aktif": aktif,
         "terpilih": terpilih,
         "catatan": catatan,
         "perjalanan": perjalanan,
+        "riwayat_triase": riwayat_triase,
+        "permintaan_penunjang": permintaan_penunjang,
+        "daftar_resep": daftar_resep,
+        "boleh_tulis_resep": user.role in farmasi.PERAN_RESEP,
+        "id_permintaan_resep": uuid4(),
+        "id_permintaan_tray_resep": uuid4(),
+        "boleh_minta_penunjang": user.role in penunjang.PERAN_PEMINTA,
         "ada_cppt": cppt_awal is not None,
         "tanda_vital": tanda_vital,
         "vital_terakhir": vital_terakhir,
@@ -140,7 +202,271 @@ async def tampilkan_pasien(
         "kandidat_dpjp": kandidat_dpjp,
         "boleh_baca": boleh_baca,
         "boleh_tulis": boleh_tulis,
+        "boleh_koreksi": boleh_koreksi,
+        "kunjungan_selesai": kunjungan_selesai,
     })
+
+
+async def pasien_identitas_sementara(db: AsyncSession, pasien_id: int) -> Pasien:
+    pasien = await db.get(Pasien, pasien_id)
+    if pasien is None:
+        raise HTTPException(404, "Pasien tidak ditemukan.")
+    if pasien.dasar_identitas != "tidak_dikenal":
+        raise HTTPException(409, "Rekam pasien ini tidak berstatus identitas sementara.")
+    return pasien
+
+
+async def kunci_identitas_sementara(db: AsyncSession, pasien_id: int) -> None:
+    sumber = await db.scalar(update(Pasien)
+        .where(Pasien.id == pasien_id, Pasien.dasar_identitas == "tidak_dikenal")
+        .values(dasar_identitas=Pasien.dasar_identitas)
+        .returning(Pasien.id))
+    if sumber is None:
+        raise HTTPException(409, "Rekam pasien ini tidak lagi berstatus identitas sementara.")
+
+
+def tautan_aktif(pasien_id: int):
+    return select(TautanIdentitas.sementara_id).where(
+        TautanIdentitas.sementara_id == pasien_id, TautanIdentitas.aktif.is_(True),
+    ).exists()
+
+
+def formulir_pemutakhiran(
+    request: Request, pasien: Pasien, data: dict[str, str], *,
+    galat: str | None = None, status: int = 200, duplikat_id: int | None = None,
+) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request=request, name="pemutakhiran_identitas.html", status_code=status,
+        context={"active_menu": "poli", "pasien": pasien, "input_pasien": data,
+                 "pemutakhiran": True, "galat": galat, "duplikat_id": duplikat_id},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/pasien/{pasien_id}/identitas", response_class=HTMLResponse)
+async def ubah_identitas_sementara(
+    request: Request, pasien_id: int,
+    user: User = Depends(rawat_jalan.LOKET), db: AsyncSession = Depends(get_db),
+):
+    pasien = await pasien_identitas_sementara(db, pasien_id)
+    if await db.scalar(select(tautan_aktif(pasien_id))):
+        raise HTTPException(409, "Identitas sudah ditautkan ke rekam rujukan.")
+    await log(db, user, "view", "pasien", pasien_id, pasien_id,
+              request.client.host if request.client else None)
+    await db.commit()
+    return formulir_pemutakhiran(request, pasien, identitas_pasien.nilai_pemutakhiran(pasien))
+
+
+@router.post("/pasien/{pasien_id}/identitas", dependencies=[Depends(verify_csrf)])
+async def simpan_identitas_sementara(
+    request: Request, pasien_id: int,
+    user: User = Depends(rawat_jalan.LOKET), db: AsyncSession = Depends(get_db),
+):
+    pasien = await pasien_identitas_sementara(db, pasien_id)
+    data = identitas_pasien.baca_form(await request.form())
+    try:
+        identitas = identitas_pasien.validasi(data, boleh_sementara=False)
+    except ValueError as error:
+        return formulir_pemutakhiran(request, pasien, data, galat=str(error), status=422)
+
+    try:
+        await kunci_identitas_sementara(db, pasien_id)
+        diperbarui = await db.scalar(
+            update(Pasien)
+            .where(Pasien.id == pasien_id, Pasien.dasar_identitas == "tidak_dikenal", ~tautan_aktif(pasien_id))
+            .values(**identitas)
+            .returning(Pasien.id)
+        )
+        if diperbarui is None:
+            raise HTTPException(409, "Identitas pasien sudah diperbarui atau ditautkan. Buka kembali rekam pasien.")
+        await log(db, user, "resolve_identity", "pasien", pasien_id, pasien_id,
+                  request.client.host if request.client else None)
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        duplikat_id = await db.scalar(
+            select(Pasien.id).where(Pasien.nik == identitas["nik"], Pasien.id != pasien_id)
+        ) if identitas["nik"] else None
+        if duplikat_id is None:
+            raise
+        await db.refresh(user)
+        pasien = await pasien_identitas_sementara(db, pasien_id)
+        return formulir_pemutakhiran(
+            request, pasien, data, status=409, duplikat_id=duplikat_id,
+            galat="NIK ini sudah terdaftar pada rekam pasien lain. Periksa kedua rekam sebelum melanjutkan.",
+        )
+    return RedirectResponse(f"/pasien/{pasien_id}", status_code=303)
+
+
+async def kandidat_pembanding(db: AsyncSession, sementara: Pasien, kandidat_id: int) -> Pasien:
+    kandidat = await db.get(Pasien, kandidat_id)
+    if kandidat is None or kandidat.id == sementara.id or kandidat.nik is None:
+        raise HTTPException(404, "Rekam pembanding dengan NIK tidak ditemukan.")
+    return kandidat
+
+
+async def tinjauan_pasangan(db: AsyncSession, sementara_id: int, kandidat_id: int):
+    return await db.scalar(select(TinjauanDuplikat).where(
+        TinjauanDuplikat.sementara_id == sementara_id, TinjauanDuplikat.kandidat_id == kandidat_id,
+    ))
+
+
+@router.get("/pasien/{pasien_id}/identitas/bandingkan", response_class=HTMLResponse)
+async def bandingkan_identitas(
+    request: Request, pasien_id: int, dengan: int,
+    user: User = Depends(rawat_jalan.LOKET), db: AsyncSession = Depends(get_db),
+):
+    sementara = await pasien_identitas_sementara(db, pasien_id)
+    kandidat = await kandidat_pembanding(db, sementara, dengan)
+    tinjauan = await tinjauan_pasangan(db, pasien_id, dengan)
+
+    kedua_rekam = (sementara, kandidat)
+    riwayat = {}
+    ip = request.client.host if request.client else None
+    for pasien in kedua_rekam:
+        riwayat[pasien.id] = (await db.execute(
+            select(Kunjungan, Lokasi.nama)
+            .join(Lokasi, Lokasi.id == Kunjungan.lokasi_id)
+            .where(Kunjungan.pasien_id == pasien.id, cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
+            .order_by(Kunjungan.masuk_at.desc(), Kunjungan.id.desc())
+            .limit(5)
+        )).all()
+        await log(db, user, "review_identity", "pasien", pasien.id, pasien.id, ip)
+    await db.commit()
+    return templates.TemplateResponse(
+        request=request, name="bandingkan_identitas.html",
+        context={"active_menu": "poli", "sementara": sementara, "kedua_rekam": kedua_rekam, "riwayat": riwayat, "tinjauan": tinjauan},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/pasien/{pasien_id}/identitas/tinjauan", dependencies=[Depends(verify_csrf)])
+async def ajukan_tinjauan_duplikat(
+    request: Request, pasien_id: int, kandidat_id: Annotated[int, Form(gt=0)],
+    user: User = Depends(rawat_jalan.LOKET), db: AsyncSession = Depends(get_db),
+):
+    sementara = await pasien_identitas_sementara(db, pasien_id)
+    await kandidat_pembanding(db, sementara, kandidat_id)
+    tujuan = f"/pasien/{pasien_id}/identitas/bandingkan?dengan={kandidat_id}"
+    if await tinjauan_pasangan(db, pasien_id, kandidat_id) is not None:
+        return RedirectResponse(tujuan, status_code=303)
+    tinjauan = TinjauanDuplikat(sementara_id=pasien_id, kandidat_id=kandidat_id, diajukan_oleh_id=user.id)
+    db.add(tinjauan)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        if await tinjauan_pasangan(db, pasien_id, kandidat_id) is None:
+            raise
+    else:
+        await log(db, user, "request_review", "tinjauan_duplikat", tinjauan.id, pasien_id,
+                  request.client.host if request.client else None)
+        await db.commit()
+    return RedirectResponse(tujuan, status_code=303)
+
+
+@router.get("/tinjauan-identitas", response_class=HTMLResponse)
+async def daftar_tinjauan_identitas(
+    request: Request, user: User = Depends(admin_identitas), db: AsyncSession = Depends(get_db),
+):
+    sementara, kandidat = aliased(Pasien), aliased(Pasien)
+    rows = (await db.execute(
+        select(TinjauanDuplikat, sementara, kandidat)
+        .join(sementara, sementara.id == TinjauanDuplikat.sementara_id)
+        .join(kandidat, kandidat.id == TinjauanDuplikat.kandidat_id)
+        .order_by((TinjauanDuplikat.status == "menunggu").desc(), TinjauanDuplikat.diajukan_at.desc(),
+                  TinjauanDuplikat.id.desc())
+    )).all()
+    return templates.TemplateResponse(
+        request=request, name="tinjauan_identitas.html",
+        context={"active_menu": "tinjauan_identitas", "rows": rows},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/tinjauan-identitas/{tinjauan_id}/pratinjau", response_class=HTMLResponse)
+async def pratinjau_konsolidasi(
+    request: Request, tinjauan_id: int,
+    user: User = Depends(admin_identitas), db: AsyncSession = Depends(get_db),
+):
+    tinjauan = await db.get(TinjauanDuplikat, tinjauan_id)
+    if tinjauan is None:
+        raise HTTPException(404, "Tinjauan identitas tidak ditemukan.")
+    if tinjauan.status != "orang_sama":
+        raise HTTPException(409, "Pratinjau tersedia setelah keputusan Orang yang sama dicatat.")
+
+    sementara = await db.get(Pasien, tinjauan.sementara_id)
+    kandidat = await db.get(Pasien, tinjauan.kandidat_id)
+    tautan = await db.get(TautanIdentitas, tinjauan.sementara_id)
+    rangkuman, penempatan_bersama, keputusan_lain = await konsolidasi_pasien.rangkuman_dampak(db, tinjauan)
+    await log(db, user, "preview_merge", "tinjauan_duplikat", tinjauan.id, tinjauan.sementara_id,
+              request.client.host if request.client else None)
+    await db.commit()
+    return templates.TemplateResponse(
+        request=request, name="pratinjau_konsolidasi.html",
+        context={"active_menu": "tinjauan_identitas", "sementara": sementara, "kandidat": kandidat,
+                 "rangkuman": rangkuman, "penempatan_bersama": penempatan_bersama, "keputusan_lain": keputusan_lain,
+                 "tinjauan": tinjauan, "tautan": tautan},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/tinjauan-identitas/{tinjauan_id}/tautan", dependencies=[Depends(verify_csrf)])
+async def ubah_tautan_identitas(
+    request: Request, tinjauan_id: int, aktif: Annotated[bool, Form()],
+    user: User = Depends(admin_identitas), db: AsyncSession = Depends(get_db),
+):
+    tinjauan = await db.get(TinjauanDuplikat, tinjauan_id)
+    if tinjauan is None:
+        raise HTTPException(404, "Tinjauan identitas tidak ditemukan.")
+    if tinjauan.status != "orang_sama":
+        raise HTTPException(409, "Tautan memerlukan keputusan Orang yang sama.")
+
+    sementara_id = tinjauan.sementara_id
+    # Serialize linking with identity resolution and other changes to the same link.
+    await kunci_identitas_sementara(db, sementara_id)
+    if aktif and not await db.scalar(select(Pasien.nik).where(Pasien.id == tinjauan.kandidat_id)):
+        raise HTTPException(409, "Rekam rujukan harus memiliki NIK.")
+
+    tautan = await db.get(TautanIdentitas, sementara_id)
+    tujuan = f"/tinjauan-identitas/{tinjauan_id}/pratinjau"
+    if tautan and tautan.aktif and tautan.tinjauan_id != tinjauan_id:
+        raise HTTPException(409, "Rekam ini sudah ditautkan melalui tinjauan lain.")
+    if aktif and (tautan is None or not tautan.aktif):
+        if tautan is None:
+            db.add(TautanIdentitas(sementara_id=sementara_id, tinjauan_id=tinjauan_id, aktif=True))
+        else:
+            tautan.tinjauan_id, tautan.aktif = tinjauan_id, True
+    elif not aktif and tautan and tautan.aktif:
+        tautan.aktif = False
+    else:
+        return RedirectResponse(tujuan, status_code=303)
+
+    await log(db, user, "link_identity" if aktif else "unlink_identity", "tinjauan_duplikat",
+              tinjauan_id, sementara_id, request.client.host if request.client else None)
+    await db.commit()
+    return RedirectResponse(tujuan, status_code=303)
+
+
+@router.post("/tinjauan-identitas/{tinjauan_id}", dependencies=[Depends(verify_csrf)])
+async def putuskan_tinjauan_identitas(
+    request: Request, tinjauan_id: int,
+    keputusan: Annotated[Literal["orang_sama", "orang_berbeda"], Form()],
+    alasan: Annotated[str, Form(max_length=250)],
+    user: User = Depends(admin_identitas), db: AsyncSession = Depends(get_db),
+):
+    if not alasan.strip():
+        raise HTTPException(422, "Isi alasan peninjauan.")
+    pasien_id = await db.scalar(update(TinjauanDuplikat)
+        .where(TinjauanDuplikat.id == tinjauan_id, TinjauanDuplikat.status == "menunggu")
+        .values(status=keputusan, alasan=alasan.strip(), ditinjau_oleh_id=user.id, ditinjau_at=func.now())
+        .returning(TinjauanDuplikat.sementara_id))
+    if pasien_id is None:
+        raise HTTPException(409, "Tinjauan sudah diputuskan atau tidak ditemukan.")
+    await log(db, user, "decide_review", "tinjauan_duplikat", tinjauan_id, pasien_id,
+              request.client.host if request.client else None)
+    await db.commit()
+    return RedirectResponse("/tinjauan-identitas", status_code=303)
 
 
 def catatan_untuk_koreksi(rows, asal_id: int | None):
@@ -174,7 +500,7 @@ async def api_cari_pasien(
             kriteria.append(Pasien.nik.icontains(keyword, autoescape=True))
         hasil = (await db.scalars(
             select(Pasien)
-            .where(or_(*kriteria))
+            .where(or_(*kriteria), cakupan.pasien_diizinkan(Pasien.id, user))
             .order_by((Pasien.no_rm == keyword.upper()).desc(), Pasien.id.desc())
             .limit(8)
         )).all()
@@ -185,6 +511,27 @@ async def api_cari_pasien(
         context={"q": keyword, "hasil": hasil},
         headers={"Cache-Control": "no-store"},
     )
+
+
+@router.post("/api/katalog-icd", dependencies=[Depends(verify_csrf)])
+async def cari_icd(
+    q: Annotated[str, Form(max_length=80)],
+    user: User = Depends(otorisasi_diagnosis),
+    db: AsyncSession = Depends(get_db),
+):
+    istilah = q.strip()
+    hasil = []
+    if len(istilah) >= 2:
+        hasil = (await db.execute(
+            select(KatalogICD.versi, KatalogICD.kode, KatalogICD.nama)
+            .where(or_(KatalogICD.kode.istartswith(istilah, autoescape=True),
+                       KatalogICD.nama.icontains(istilah, autoescape=True)))
+            .order_by((KatalogICD.kode == istilah.upper()).desc(),
+                      KatalogICD.kode.istartswith(istilah, autoescape=True).desc(),
+                      KatalogICD.versi, KatalogICD.kode)
+            .limit(8)
+        )).mappings().all()
+    return JSONResponse([dict(item) for item in hasil], headers={"Cache-Control": "no-store"})
 
 
 @router.post("/simpan-soap", dependencies=[Depends(verify_csrf)])
@@ -204,7 +551,7 @@ async def simpan_soap(
     except (ValueError, TypeError, AttributeError, RecursionError, OverflowError):
         raise HTTPException(422, "Format catatan SOAP tidak valid.") from None
 
-    await kunci_kunjungan_aktif(db, pasien_id, kunjungan_id, status_baru="diperiksa")
+    await kunci_kunjungan_untuk_catatan(db, user, pasien_id, kunjungan_id, status_baru="diperiksa")
     catatan = CatatanSOAP(
         pasien_id=pasien_id, kunjungan_id=kunjungan_id,
         dokter_nama=user.nama_lengkap, konten_tiptap=parsed_json,
@@ -217,19 +564,26 @@ async def simpan_soap(
     return RedirectResponse(url=f"/pasien/{pasien_id}?kunjungan_id={kunjungan_id}#cppt", status_code=303)
 
 
-async def kunci_kunjungan_aktif(
-    db: AsyncSession, pasien_id: int, kunjungan_id: int, *, status_baru: str | None = None,
-):
+async def kunci_kunjungan_untuk_catatan(
+    db: AsyncSession, user: User, pasien_id: int, kunjungan_id: int, *,
+    status_baru: str | None = None, koreksi: bool = False,
+) -> str:
     """Serialize clinical writes with cancellation or completion of this visit."""
+    if not await cakupan.kunjungan_diizinkan(db, user, kunjungan_id):
+        raise HTTPException(404, "Kunjungan rawat jalan tidak ditemukan.")
+    status_diizinkan = (*rawat_jalan.STATUS_AKTIF, "selesai") if koreksi else rawat_jalan.STATUS_AKTIF
     matched = await db.scalar(
         update(Kunjungan)
         .where(Kunjungan.id == kunjungan_id, Kunjungan.pasien_id == pasien_id,
-               Kunjungan.jenis == "rawat_jalan", Kunjungan.status.in_(rawat_jalan.STATUS_AKTIF))
+               Kunjungan.jenis == "rawat_jalan", Kunjungan.status.in_(status_diizinkan),
+               cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
         .values(status=status_baru if status_baru is not None else Kunjungan.status)
-        .returning(Kunjungan.id)
+        .returning(Kunjungan.status)
     )
     if matched is None:
-        raise HTTPException(409, "Pilih kunjungan aktif milik pasien ini.")
+        pesan = "Pilih kunjungan aktif atau selesai milik pasien ini." if koreksi else "Pilih kunjungan aktif milik pasien ini."
+        raise HTTPException(409, pesan)
+    return matched
 
 
 UkuranBulat = Annotated[int | None, Form(ge=0, le=999)]
@@ -254,6 +608,7 @@ async def siapkan_koreksi(
 
 async def simpan_pemeriksaan(
     db: AsyncSession, request: Request, user: User, pasien_id: int, catatan: TandaVital | Diagnosis,
+    *, status_kunjungan: str,
 ) -> None:
     nama_tabel = type(catatan).__tablename__
     db.add(catatan)
@@ -266,7 +621,8 @@ async def simpan_pemeriksaan(
         raise
     ip = request.client.host if request.client else None
     if catatan.mengoreksi_id is not None:
-        await log(db, user, "correct", nama_tabel, catatan.mengoreksi_id, pasien_id, ip)
+        aksi = "amend" if status_kunjungan == "selesai" else "correct"
+        await log(db, user, aksi, nama_tabel, catatan.mengoreksi_id, pasien_id, ip)
     await log(db, user, "create", nama_tabel, catatan.id, pasien_id, ip)
     await db.commit()
 
@@ -288,14 +644,16 @@ async def simpan_tanda_vital(
         raise HTTPException(422, "Isi setidaknya satu pengukuran.")
     if (sistolik is None) != (diastolik is None):
         raise HTTPException(422, "Isi tekanan darah sistolik dan diastolik bersama.")
-    await kunci_kunjungan_aktif(db, pasien_id, kunjungan_id)
+    status = await kunci_kunjungan_untuk_catatan(
+        db, user, pasien_id, kunjungan_id, koreksi=koreksi_id is not None,
+    )
     catatan = TandaVital(
         kunjungan_id=kunjungan_id, dicatat_oleh_id=user.id, sistolik=sistolik,
         diastolik=diastolik, nadi=nadi, respirasi=respirasi, suhu=suhu,
         saturasi=saturasi, berat=berat,
     )
     await siapkan_koreksi(db, catatan, koreksi_id, alasan_koreksi)
-    await simpan_pemeriksaan(db, request, user, pasien_id, catatan)
+    await simpan_pemeriksaan(db, request, user, pasien_id, catatan, status_kunjungan=status)
     return RedirectResponse(f"/pasien/{pasien_id}?kunjungan_id={kunjungan_id}#tanda-vital", status_code=303)
 
 
@@ -311,9 +669,11 @@ async def simpan_diagnosis(
 ):
     if not keterangan.strip():
         raise HTTPException(422, "Isi keterangan diagnosis.")
-    await kunci_kunjungan_aktif(db, pasien_id, kunjungan_id)
+    status = await kunci_kunjungan_untuk_catatan(
+        db, user, pasien_id, kunjungan_id, koreksi=koreksi_id is not None,
+    )
     catatan = Diagnosis(kunjungan_id=kunjungan_id, dicatat_oleh_id=user.id, versi_icd=versi_icd,
                        kode_icd=kode_icd.upper(), keterangan=keterangan.strip(), utama=utama)
     await siapkan_koreksi(db, catatan, koreksi_id, alasan_koreksi)
-    await simpan_pemeriksaan(db, request, user, pasien_id, catatan)
+    await simpan_pemeriksaan(db, request, user, pasien_id, catatan, status_kunjungan=status)
     return RedirectResponse(f"/pasien/{pasien_id}?kunjungan_id={kunjungan_id}#diagnosis", status_code=303)

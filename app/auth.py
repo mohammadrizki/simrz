@@ -8,7 +8,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.auth import Role, User
+from app.models.auth import PERAN_PENUNJANG, Role, User
 
 _ph = PasswordHasher()
 _DUMMY_HASH = _ph.hash("timing-equaliser")
@@ -96,4 +96,8 @@ def beranda(user: User) -> str:
         return "/mahasiswa"
     if user.role == Role.REGISTRAR:
         return "/rawat-jalan"
+    if user.role == Role.PHARMACIST:
+        return "/farmasi"
+    if user.role in PERAN_PENUNJANG:
+        return f"/penunjang/{user.role.value}"
     return "/"

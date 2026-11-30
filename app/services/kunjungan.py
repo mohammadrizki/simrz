@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AuditLog, CatatanSOAP, Kunjungan
+from app.models import AuditLog, CatatanSOAP, Kunjungan, User
+from app.services.cakupan_petugas import unit_diizinkan
 
 STATUS_AKTIF = ("terdaftar", "diperiksa")
 MULAI_PERIKSA = "start_exam"
@@ -15,10 +16,10 @@ _TAHAP_ASAL = {
 }
 
 
-async def ubah_tahap_rawat_jalan(db: AsyncSession, kunjungan_id: int, tahap: str) -> int | None:
+async def ubah_tahap_rawat_jalan(db: AsyncSession, user: User, kunjungan_id: int, tahap: str) -> int | None:
     perubahan = update(Kunjungan).where(
         Kunjungan.id == kunjungan_id, Kunjungan.jenis == "rawat_jalan",
-        Kunjungan.status == _TAHAP_ASAL[tahap],
+        Kunjungan.status == _TAHAP_ASAL[tahap], unit_diizinkan(Kunjungan.unit_layanan_id, user),
     )
     if tahap == "selesai":
         memiliki_cppt = (
@@ -68,10 +69,15 @@ def sebagai_utc(waktu: datetime) -> datetime:
     return waktu.replace(tzinfo=UTC) if waktu.tzinfo is None else waktu.astimezone(UTC)
 
 
-def durasi_tahap(waktu: datetime | None, sekarang: datetime) -> str:
+def menit_berlalu(waktu: datetime | None, sekarang: datetime) -> int | None:
     if waktu is None:
+        return None
+    return max(0, int((sekarang - sebagai_utc(waktu)).total_seconds() // 60))
+
+
+def format_durasi(menit: int | None) -> str:
+    if menit is None:
         return "Waktu belum tercatat"
-    menit = max(0, int((sekarang - sebagai_utc(waktu)).total_seconds() // 60))
     jam, sisa = divmod(menit, 60)
     hari, jam = divmod(jam, 24)
     if hari:

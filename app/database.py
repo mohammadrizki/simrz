@@ -1,3 +1,4 @@
+from pydantic import PositiveInt
 from sqlalchemy import event
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
@@ -8,6 +9,9 @@ class Settings(BaseSettings):
     # Signs the session cookie. MUST be overridden in .env for any real deployment.
     secret_key: str = "dev-only-change-me"
     cookie_https_only: bool = False   # set True behind HTTPS
+    target_menunggu_menit: PositiveInt | None = None
+    target_diperiksa_menit: PositiveInt | None = None
+    batasi_akses_unit: bool = False
     model_config = SettingsConfigDict(env_file=".env")
 
 settings = Settings()

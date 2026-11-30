@@ -13,9 +13,12 @@ class Role(str, enum.Enum):
     DOCTOR = "doctor"          # dokter pelayanan
     NURSE = "nurse"
     PHARMACIST = "pharmacist"
+    LABORATORIUM = "laboratorium"
+    RADIOLOGI = "radiologi"
 
 
 PERAN_DOKTER = (Role.DOCTOR, Role.TEACHER)
+PERAN_PENUNJANG = (Role.LABORATORIUM, Role.RADIOLOGI)
 
 
 class User(Base):

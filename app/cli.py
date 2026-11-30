@@ -5,6 +5,8 @@
 """
 import argparse
 import asyncio
+import csv
+import re
 import getpass
 import secrets
 from datetime import date
@@ -13,7 +15,7 @@ from sqlalchemy import select
 
 from app.auth import hash_password
 from app.database import AsyncSessionLocal
-from app.models import Pasien, Penempatan, Role, Stase, User
+from app.models import KatalogICD, KatalogObat, Pasien, Penempatan, Role, Stase, User
 from app.services.workflow import tugaskan_pasien
 
 
@@ -52,6 +54,59 @@ async def seed_demo() -> None:
     print("The student can see patient RM-900001 but NOT its real chart until the teacher enables it.")
 
 
+async def impor_icd(path: str, versi: str) -> None:
+    entri = {}
+    with open(path, encoding="utf-8-sig", newline="") as sumber:
+        reader = csv.DictReader(sumber)
+        if not {"kode", "nama"}.issubset(reader.fieldnames or ()):
+            raise SystemExit("CSV harus memiliki kolom kode dan nama.")
+        for row in reader:
+            kode = (row["kode"] or "").strip().upper()
+            nama = (row["nama"] or "").strip()
+            if (len(kode) > 15 or not re.fullmatch(r"[A-Z0-9]+(?:[.][A-Z0-9]+)?", kode)
+                    or not 1 <= len(nama) <= 250 or kode in entri):
+                raise SystemExit(f"Kode, nama, atau duplikasi tidak valid pada baris {reader.line_num}.")
+            entri[kode] = nama
+    if not entri:
+        raise SystemExit("CSV tidak berisi entri ICD.")
+    async with AsyncSessionLocal() as db:
+        katalog = {item.kode: item for item in await db.scalars(
+            select(KatalogICD).where(KatalogICD.versi == versi),
+        )}
+        for kode, nama in entri.items():
+            if kode in katalog:
+                katalog[kode].nama = nama
+            else:
+                db.add(KatalogICD(versi=versi, kode=kode, nama=nama))
+        await db.commit()
+    print(f"{len(entri)} entri ICD-{versi} diproses.")
+
+
+async def impor_obat(path: str) -> None:
+    entri = {}
+    with open(path, encoding="utf-8-sig", newline="") as sumber:
+        reader = csv.DictReader(sumber)
+        if not {"kode", "nama"}.issubset(reader.fieldnames or ()):
+            raise SystemExit("CSV harus memiliki kolom kode dan nama.")
+        for row in reader:
+            kode = (row["kode"] or "").strip().upper()
+            nama = (row["nama"] or "").strip()
+            if not 1 <= len(kode) <= 40 or not 1 <= len(nama) <= 150 or kode in entri:
+                raise SystemExit(f"Kode, nama, atau duplikasi tidak valid pada baris {reader.line_num}.")
+            entri[kode] = nama
+    if not entri:
+        raise SystemExit("CSV tidak berisi entri obat.")
+    async with AsyncSessionLocal() as db:
+        katalog = {obat.kode: obat for obat in await db.scalars(select(KatalogObat))}
+        for kode, nama in entri.items():
+            if kode in katalog:
+                katalog[kode].nama = nama
+            else:
+                db.add(KatalogObat(kode=kode, nama=nama))
+        await db.commit()
+    print(f"{len(entri)} entri obat diproses.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -61,12 +116,21 @@ def main() -> None:
     c.add_argument("--role", required=True, choices=[r.value for r in Role])
     c.add_argument("--nomor-induk")
     sub.add_parser("seed-demo")
+    icd = sub.add_parser("impor-icd")
+    icd.add_argument("--versi", choices=["10", "11"], required=True)
+    icd.add_argument("csv")
+    obat = sub.add_parser("impor-obat")
+    obat.add_argument("csv")
     a = ap.parse_args()
     if a.cmd == "create-user":
         pw = getpass.getpass("Password (min 10 chars): ")
         if len(pw) < 10 or pw != getpass.getpass("Repeat: "):
             raise SystemExit("Password too short or not matching.")
         asyncio.run(create_user(a.username, a.name, Role(a.role), a.nomor_induk, pw))
+    elif a.cmd == "impor-icd":
+        asyncio.run(impor_icd(a.csv, a.versi))
+    elif a.cmd == "impor-obat":
+        asyncio.run(impor_obat(a.csv))
     else:
         asyncio.run(seed_demo())
 

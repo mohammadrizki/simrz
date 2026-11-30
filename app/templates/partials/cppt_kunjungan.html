@@ -28,6 +28,19 @@
     </div>
 
     <div id="tiptap-soap-editor" class="min-h-[420px] bg-white"></div>
+    {% if boleh_tulis_resep and kunjungan.status == 'diperiksa' %}
+    <p class="px-3 py-2 text-xs text-slate-600">Di bagian P, awali baris obat dengan <strong>R/</strong> atau <strong>Obat:</strong>. Pisahkan obat, aturan pakai, dan jumlah beserta satuan dengan <strong>|</strong>.</p>
+    <button type="button" id="buka-tray-resep" aria-controls="tray-resep-soap" aria-expanded="false"
+      class="mx-3 mb-2 text-sm font-semibold text-teal-800 underline" hidden>Tinjau resep dari SOAP</button>
+    <p id="status-resep-soap" role="status" hidden class="px-3 py-2 text-sm text-teal-800"></p>
+    {% endif %}
+    {% if boleh_diagnosis %}
+    <div id="saran-icd" class="border-t border-slate-200 px-3 py-2" hidden>
+      <p class="text-sm font-semibold">Kandidat ICD untuk Assessment</p>
+      <p data-status-icd role="status" class="text-sm text-slate-600"></p>
+      <ul data-hasil-icd class="mt-1 space-y-1"></ul>
+    </div>
+    {% endif %}
     <div class="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-3 py-2">
       <button type="button" data-cmd="clear" class="rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">Bersihkan</button>
       <button type="submit" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Simpan CPPT</button>

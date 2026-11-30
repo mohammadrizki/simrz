@@ -20,9 +20,12 @@
 
 <section id="tanda-vital" aria-labelledby="judul-vital" class="scroll-mt-20 rounded-xl border border-slate-200 bg-white">
   <h2 id="judul-vital" class="px-4 py-3 font-semibold">Tanda vital</h2>
-  {% if boleh_tulis %}
+  {% if boleh_tulis or edit_vital %}
   <details class="border-t border-slate-200 px-4 py-3"{% if edit_vital %} open{% endif %}>
     <summary class="cursor-pointer text-sm font-semibold text-teal-800">{{ 'Koreksi tanda vital #' ~ edit_vital.id if edit_vital else 'Catat tanda vital' }}</summary>
+    {% if kunjungan_selesai %}
+    <p class="mt-2 text-sm text-slate-600">Amendemen kunjungan selesai. Versi sebelumnya tetap tersimpan di riwayat.</p>
+    {% endif %}
     <form method="post" action="/pasien/{{ pasien.id }}/kunjungan/{{ kunjungan.id }}/tanda-vital" class="mt-3 space-y-3">
       <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
       <p class="text-sm text-slate-600">Isi pengukuran yang tersedia. Untuk tekanan darah, isi kedua angka.</p>
@@ -41,16 +44,19 @@
   </details>
   {% endif %}
   {{ tabel_vital(tanda_vital, tampilkan_riwayat=true,
-                  tautan_koreksi='/pasien/' ~ pasien.id ~ '?kunjungan_id=' ~ kunjungan.id ~ '&koreksi_vital=' if boleh_tulis else none) }}
+                  tautan_koreksi='/pasien/' ~ pasien.id ~ '?kunjungan_id=' ~ kunjungan.id ~ '&koreksi_vital=' if boleh_koreksi else none) }}
 </section>
 
 {% include "partials/cppt_kunjungan.html" %}
 
 <section id="diagnosis" aria-labelledby="judul-diagnosis" class="scroll-mt-20 rounded-xl border border-slate-200 bg-white">
   <h2 id="judul-diagnosis" class="px-4 py-3 font-semibold">Diagnosis</h2>
-  {% if boleh_tulis and boleh_diagnosis %}
+  {% if boleh_diagnosis and (boleh_tulis or edit_diagnosis) %}
   <details class="border-t border-slate-200 px-4 py-3"{% if edit_diagnosis %} open{% endif %}>
     <summary class="cursor-pointer text-sm font-semibold text-teal-800">{{ 'Koreksi diagnosis #' ~ edit_diagnosis.id if edit_diagnosis else 'Catat diagnosis' }}</summary>
+    {% if kunjungan_selesai %}
+    <p class="mt-2 text-sm text-slate-600">Amendemen kunjungan selesai. Versi sebelumnya tetap tersimpan di riwayat.</p>
+    {% endif %}
     <form method="post" action="/pasien/{{ pasien.id }}/kunjungan/{{ kunjungan.id }}/diagnosis" class="mt-3 flex flex-wrap items-end gap-3">
       <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
       <label class="grid gap-1 text-sm">Versi
@@ -73,5 +79,5 @@
   </details>
   {% endif %}
   {{ tabel_diagnosis(diagnosis, tampilkan_riwayat=true,
-                      tautan_koreksi='/pasien/' ~ pasien.id ~ '?kunjungan_id=' ~ kunjungan.id ~ '&koreksi_diagnosis=' if boleh_tulis and boleh_diagnosis else none) }}
+                      tautan_koreksi='/pasien/' ~ pasien.id ~ '?kunjungan_id=' ~ kunjungan.id ~ '&koreksi_diagnosis=' if boleh_koreksi and boleh_diagnosis else none) }}
 </section>

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+
+{% block title %}Antrean Farmasi · SIMRZ{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+  <h1 class="text-xl font-semibold">Antrean Farmasi</h1>
+  <a href="/farmasi/stok" class="font-semibold text-teal-800 underline">Stok obat</a>
+</div>
+<div id="antrean-farmasi" class="overflow-x-auto rounded-xl border border-slate-200 bg-white"
+     hx-get="/farmasi" hx-trigger="every 20s" hx-select="#antrean-farmasi" hx-swap="outerHTML">
+  <table class="w-full text-left text-sm">
+    <thead class="bg-slate-50">
+      <tr><th scope="col" class="p-3">Pasien</th><th scope="col">Resep</th><th scope="col">Penulis</th><th scope="col">Status</th><th scope="col">Aksi</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for resep, pasien, kunjungan, nama in antrean %}
+      <tr>
+        <th scope="row" class="p-3">{{ pasien.nama_lengkap }}
+          <span class="block text-xs font-normal text-slate-600">{{ pasien.no_rm }} · {{ kunjungan.poli or 'Unit belum tercatat' }}</span>
+          <span class="block text-xs font-normal text-slate-600">Kunjungan {{ kunjungan.no_kunjungan }}</span>
+        </th>
+        <td class="pr-3">
+          <strong>{{ resep.obat }} · {{ resep.jumlah }} {{ resep.satuan }}</strong>
+          <span class="block whitespace-pre-wrap">{{ resep.aturan_pakai }}</span>
+        </td>
+        <td class="pr-3">{{ nama }}<span class="block text-xs text-slate-600">{{ waktu_kunjungan(resep.dibuat_at) }}</span></td>
+        <td class="pr-3">{{ resep.status|capitalize }}
+          {% if resep.status == 'menunggu' %}<span class="block text-xs text-slate-600">{{ resep.keputusan_telaah|capitalize if resep.keputusan_telaah else 'Belum ditelaah' }}</span>{% endif %}
+        </td>
+        <td class="pr-3">
+          <a href="/farmasi/resep/{{ resep.id }}/telaah" class="block py-1 font-semibold text-teal-800 underline">{{ 'Telaah resep' if resep.status == 'menunggu' else 'Riwayat telaah' }}</a>
+          {% if resep.status == 'disiapkan' %}
+          <a href="/farmasi/resep/{{ resep.id }}/penyerahan" class="block py-1 font-semibold text-teal-800 underline">Catat penyerahan</a>
+          {% elif resep.keputusan_telaah == 'disetujui' %}
+          <form method="post" action="/farmasi/resep/{{ resep.id }}/status">
+            <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+            <input type="hidden" name="status" value="disiapkan">
+            <button class="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Tandai disiapkan</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="p-4 text-slate-600">Tidak ada resep aktif.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

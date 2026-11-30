@@ -1,0 +1,7 @@
+{% if baris.progres_penunjang %}
+<ul class="mt-1 space-y-1 text-xs text-slate-700" aria-label="Progres penunjang">
+  {% for jenis, status, jumlah in baris.progres_penunjang %}
+  <li>{{ jenis|capitalize }} · {{ jumlah }} {{ status }}</li>
+  {% endfor %}
+</ul>
+{% endif %}

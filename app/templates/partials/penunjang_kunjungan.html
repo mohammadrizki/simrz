@@ -1,0 +1,60 @@
+{% if permintaan_penunjang or (boleh_minta_penunjang and terpilih.Kunjungan.status == 'diperiksa') %}
+<section id="penunjang" class="scroll-mt-20 space-y-3 rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="judul-penunjang">
+  <h2 id="judul-penunjang" class="font-semibold">Penunjang</h2>
+  {% if boleh_minta_penunjang and terpilih.Kunjungan.status == 'diperiksa' %}
+  <details>
+    <summary class="cursor-pointer text-sm font-semibold text-teal-800">Buat permintaan penunjang</summary>
+    <form data-aksi-tahap method="post" action="/penunjang/kunjungan/{{ terpilih.Kunjungan.id }}" class="mt-2 grid max-w-lg gap-2 text-sm">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <label class="grid gap-1">Layanan
+        <select name="jenis" required class="rounded-lg border border-slate-300 p-2">
+          <option value="">Pilih layanan</option><option value="laboratorium">Laboratorium</option><option value="radiologi">Radiologi</option>
+        </select>
+      </label>
+      <label class="grid gap-1">Pemeriksaan
+        <input name="pemeriksaan" maxlength="150" required class="rounded-lg border border-slate-300 p-2">
+      </label>
+      <button class="w-fit rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Kirim permintaan</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if permintaan_penunjang %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead><tr><th scope="col">Layanan</th><th scope="col">Pemeriksaan</th><th scope="col">Diminta</th><th scope="col">Status</th><th scope="col">Hasil</th><th scope="col">Aksi</th></tr></thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for order, petugas in permintaan_penunjang %}
+        <tr>
+          <td class="py-2 pr-3">{{ order.jenis|capitalize }}</td>
+          <td class="pr-3">{{ order.pemeriksaan }}</td>
+          <td class="pr-3">{{ waktu_kunjungan(order.dibuat_at) }}</td>
+          <td class="pr-3">{{ order.status|capitalize }}</td>
+          <td class="pr-3">
+            {% if order.hasil is not none %}
+            <details>
+              <summary class="cursor-pointer font-medium text-teal-800">Lihat hasil</summary>
+              <p class="mt-1 text-xs text-slate-600">{{ petugas }} · {{ waktu_kunjungan(order.hasil_at) }}</p>
+              <p class="mt-2 whitespace-pre-wrap break-words">{{ order.hasil }}</p>
+            </details>
+            {% elif order.status == 'selesai' %}
+            <span class="text-slate-600">Hasil belum tercatat</span>
+            {% else %}
+            <span class="text-slate-600">—</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if boleh_minta_penunjang and order.status == 'menunggu' %}
+            <form data-aksi-tahap method="post" action="/penunjang/{{ order.id }}/batal">
+              <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+              <button class="font-medium text-red-800 underline">Batalkan</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}

@@ -1,0 +1,74 @@
+{% set nilai = input_pasien|default({}) %}
+{% set dasar = nilai.get('dasar_identitas', 'nik') %}
+{% macro teks(nama, label, panjang, tipe='text', wajib=false, mode=none) %}
+<label class="grid min-w-0 gap-1 text-sm font-medium">
+  {{ label }}
+  <input name="{{ nama }}" type="{{ tipe }}" value="{{ nilai.get(nama, '') }}" maxlength="{{ panjang }}"
+    {% if wajib %}required{% endif %}{% if mode %} inputmode="{{ mode }}"{% endif %}
+    class="w-full rounded-lg border border-slate-300 p-2">
+</label>
+{% endmacro %}
+
+<label class="grid gap-1 text-sm font-medium">
+  Dasar identitas
+  <select name="dasar_identitas" class="w-full rounded-lg border border-slate-300 p-2">
+    <option value="nik"{% if dasar == 'nik' %} selected{% endif %}>NIK</option>
+    <option value="surat_pengantar"{% if dasar == 'surat_pengantar' %} selected{% endif %}>Surat pengantar instansi berwenang</option>
+    {% if not pemutakhiran %}
+    <option value="tidak_dikenal"{% if dasar == 'tidak_dikenal' %} selected{% endif %}>Tidak dikenal</option>
+    {% endif %}
+  </select>
+</label>
+<div data-nama-identitas>
+  {{ teks('nama_lengkap', 'Nama pasien', 150) }}
+</div>
+<p data-identitas-sementara class="text-sm text-slate-600" {% if dasar != 'tidak_dikenal' %}hidden{% endif %}>
+  SIMRZ akan membuat nama sementara dan nomor RM.
+</p>
+<div data-nik-identitas>
+  <label class="grid gap-1 text-sm font-medium">
+    NIK
+    <input name="nik" value="{{ nilai.get('nik', '') }}" inputmode="numeric" maxlength="16" pattern="[0-9]{16}"
+      class="w-full rounded-lg border border-slate-300 p-2">
+  </label>
+</div>
+
+<fieldset data-surat-pengantar class="space-y-3 rounded-lg border border-slate-200 p-3">
+  <legend class="px-1 text-sm font-semibold">Surat pengantar</legend>
+  {% for nama, label, panjang in identitas_pasien.SURAT %}
+  {{ teks(nama, label, panjang) }}
+  {% endfor %}
+</fieldset>
+
+<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+  {{ teks('tanggal_lahir', 'Tanggal lahir', 10, tipe='date') }}
+  <label class="grid min-w-0 gap-1 text-sm font-medium">
+    Jenis kelamin
+    <select name="jenis_kelamin" class="w-full rounded-lg border border-slate-300 p-2">
+      <option value="">Pilih</option>
+      {% for kode, label in identitas_pasien.JENIS_KELAMIN.items() %}
+      <option value="{{ kode }}"{% if nilai.get('jenis_kelamin') == kode %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+</div>
+<label class="grid gap-1 text-sm font-medium">
+  Alamat
+  <textarea name="alamat" rows="2" maxlength="250" class="w-full rounded-lg border border-slate-300 p-2">{{ nilai.get('alamat', '') }}</textarea>
+</label>
+
+<fieldset data-sosial-pasien class="space-y-3">
+  <legend class="text-sm font-semibold">Data sosial</legend>
+  {% for nama, label, panjang in identitas_pasien.SOSIAL %}
+  {{ teks(nama, label, panjang) }}
+  {% endfor %}
+</fieldset>
+
+<details class="rounded-lg border border-slate-200 p-3"{% if nilai.get('telepon') or nilai.get('nama_kontak') or nilai.get('telepon_kontak') %} open{% endif %}>
+  <summary class="cursor-pointer text-sm font-semibold">Kontak pasien dan keluarga</summary>
+  <div class="mt-3 space-y-3">
+    {% for nama, label, panjang in identitas_pasien.KONTAK %}
+    {{ teks(nama, label, panjang, tipe='tel' if nama.startswith('telepon') else 'text') }}
+    {% endfor %}
+  </div>
+</details>

@@ -1,3 +1,33 @@
+for (const form of document.querySelectorAll('[data-identitas-pasien]')) {
+  const dasar = form.elements.dasar_identitas;
+  const surat = form.querySelector('[data-surat-pengantar]');
+  const grupNama = form.querySelector('[data-nama-identitas]');
+  const grupNik = form.querySelector('[data-nik-identitas]');
+  const catatanSementara = form.querySelector('[data-identitas-sementara]');
+  const sosial = form.querySelector('[data-sosial-pasien]');
+
+  function aturDasarIdentitas() {
+    const melaluiSurat = dasar.value === 'surat_pengantar';
+    const tidakDikenal = dasar.value === 'tidak_dikenal';
+    const melaluiNik = dasar.value === 'nik';
+    grupNama.hidden = tidakDikenal;
+    grupNik.hidden = tidakDikenal;
+    catatanSementara.hidden = !tidakDikenal;
+    form.elements.nama_lengkap.disabled = tidakDikenal;
+    form.elements.nama_lengkap.required = !tidakDikenal;
+    form.elements.nik.disabled = tidakDikenal;
+    surat.hidden = !melaluiSurat;
+    surat.disabled = !melaluiSurat;
+    form.elements.nik.required = melaluiNik;
+    for (const isian of surat.querySelectorAll('input')) isian.required = melaluiSurat;
+    for (const isian of sosial.querySelectorAll('input')) isian.required = melaluiNik;
+  }
+
+  dasar.addEventListener('change', aturDasarIdentitas);
+  form.addEventListener('reset', () => queueMicrotask(aturDasarIdentitas));
+  aturDasarIdentitas();
+}
+
 const nomorRM = document.getElementById('antrean-no-rm');
 const pencarian = document.getElementById('cari-pasien-antrean');
 const daftarKunjungan = document.getElementById('daftarkan-kunjungan');
@@ -78,6 +108,7 @@ if (tray && buka) {
     event.preventDefault();
     galat.hidden = true;
     tray.showModal();
+    (form.elements.nama_lengkap.disabled ? form.elements.dasar_identitas : form.elements.nama_lengkap).focus();
   });
   tutup.addEventListener('click', () => tray.close());
   tray.addEventListener('cancel', (event) => {

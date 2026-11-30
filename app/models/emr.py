@@ -1,9 +1,9 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import uuid4
 
 from sqlalchemy import (
     CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, JSON, String,
-    UniqueConstraint, func,
+    UniqueConstraint, false, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -19,6 +19,20 @@ class Pasien(Base):
     no_rm: Mapped[str] = mapped_column(String(20), unique=True, index=True)  # Nomor Rekam Medis
     nama_lengkap: Mapped[str] = mapped_column(String(150))
     nik: Mapped[str | None] = mapped_column(String(16), unique=True, nullable=True)
+    dasar_identitas: Mapped[str | None] = mapped_column(String(20))
+    instansi_pengantar: Mapped[str | None] = mapped_column(String(150))
+    nomor_surat_pengantar: Mapped[str | None] = mapped_column(String(100))
+    tanggal_lahir: Mapped[date | None]
+    jenis_kelamin: Mapped[str | None] = mapped_column(String(20))
+    alamat: Mapped[str | None] = mapped_column(String(250))
+    telepon: Mapped[str | None] = mapped_column(String(30))
+    nama_kontak: Mapped[str | None] = mapped_column(String(150))
+    hubungan_kontak: Mapped[str | None] = mapped_column(String(50))
+    telepon_kontak: Mapped[str | None] = mapped_column(String(30))
+    agama: Mapped[str | None] = mapped_column(String(80))
+    pekerjaan: Mapped[str | None] = mapped_column(String(100))
+    pendidikan: Mapped[str | None] = mapped_column(String(100))
+    status_perkawinan: Mapped[str | None] = mapped_column(String(50))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     catatan_soap: Mapped[list["CatatanSOAP"]] = relationship(back_populates="pasien", cascade="all, delete-orphan")
@@ -72,5 +86,6 @@ class Kunjungan(Base):
     dokter_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
     penjamin: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(20), default="terdaftar", index=True)
+    emergensi: Mapped[bool] = mapped_column(server_default=false())
     masuk_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     keluar_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

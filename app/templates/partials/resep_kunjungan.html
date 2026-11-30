@@ -1,0 +1,54 @@
+{% if daftar_resep or (boleh_tulis_resep and terpilih.Kunjungan.status == 'diperiksa') %}
+<section id="resep" class="scroll-mt-20 space-y-3 rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="judul-resep">
+  <h2 id="judul-resep" class="font-semibold">Resep</h2>
+  {% if boleh_tulis_resep and terpilih.Kunjungan.status == 'diperiksa' %}
+  <details>
+    <summary class="cursor-pointer text-sm font-semibold text-teal-800">Kirim resep ke Farmasi</summary>
+    <form data-aksi-tahap method="post" action="/farmasi/kunjungan/{{ terpilih.Kunjungan.id }}/resep" class="mt-2 grid max-w-lg gap-2 text-sm">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <input type="hidden" name="id_permintaan" value="{{ id_permintaan_resep }}">
+      {% include "partials/input_katalog_obat.html" %}
+      <label class="grid gap-1">Aturan pakai<textarea name="aturan_pakai" maxlength="250" rows="2" required class="rounded-lg border border-slate-300 p-2"></textarea></label>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="grid gap-1">Jumlah<input name="jumlah" type="number" min="1" max="2147483647" required class="min-w-0 rounded-lg border border-slate-300 p-2"></label>
+        <label class="grid gap-1">Satuan<input name="satuan" maxlength="40" required class="min-w-0 rounded-lg border border-slate-300 p-2"></label>
+      </div>
+      <button class="w-fit rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Kirim resep</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if daftar_resep %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead><tr><th scope="col">Obat</th><th scope="col">Aturan pakai</th><th scope="col">Jumlah</th><th scope="col">Penulis</th><th scope="col">Status</th><th scope="col">Aksi</th></tr></thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for resep, nama, catatan_telaah in daftar_resep %}
+        <tr>
+          <th scope="row" class="py-2 pr-3">{{ resep.obat }}</th>
+          <td class="whitespace-pre-wrap pr-3">{{ resep.aturan_pakai }}</td>
+          <td class="pr-3">{{ resep.jumlah }} {{ resep.satuan }}</td>
+          <td class="pr-3">{{ nama }}<span class="block text-xs text-slate-600">{{ waktu_kunjungan(resep.dibuat_at) }}</span></td>
+          <td class="pr-3">{{ resep.status|capitalize }}
+            {% if resep.keputusan_telaah == 'ditahan' %}
+            <span class="block font-semibold text-amber-800">Ditahan untuk klarifikasi</span>
+            <span class="block whitespace-pre-wrap break-words text-slate-700">{{ catatan_telaah }}</span>
+            {% elif resep.status == 'menunggu' and resep.keputusan_telaah == 'disetujui' %}
+            <span class="block text-slate-600">Telaah disetujui</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if boleh_tulis_resep and resep.status == 'menunggu' %}
+            <form data-aksi-tahap method="post" action="/farmasi/resep/{{ resep.id }}/batal">
+              <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+              <button class="text-red-800 underline">Batalkan</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}

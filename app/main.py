@@ -1,6 +1,4 @@
-import re
-
-from fastapi import FastAPI, Request, Form, Depends
+from fastapi import FastAPI, Request, Depends
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
@@ -12,7 +10,9 @@ from app.auth import require_user, verify_csrf
 from app.database import get_db, settings
 from app.models.auth import PERAN_DOKTER, Role, User
 from app.models.emr import Pasien
-from app.routers import auth_routes, fasilitas, mahasiswa, pasien, pembimbing, rawat_jalan
+from app.routers import auth_routes, fasilitas, farmasi, mahasiswa, pasien, pembimbing, penunjang, rawat_jalan, stok_obat
+from app.services import identitas_pasien
+from app.services.workflow import log
 from app.templating import templates
 
 app = FastAPI(title="SIMRS API")
@@ -28,6 +28,9 @@ app.include_router(mahasiswa.router)
 app.include_router(rawat_jalan.router)
 app.include_router(fasilitas.router)
 app.include_router(pasien.router)
+app.include_router(penunjang.router)
+app.include_router(farmasi.router)
+app.include_router(stok_obat.router)
 
 # Who may use which part of the REAL medical record and hospital modules.
 # Students are deliberately excluded: they work on their own practice copy (see /mahasiswa).
@@ -53,29 +56,34 @@ async def halaman_pendaftaran(request: Request, user: User = Depends(rawat_jalan
 async def proses_pendaftaran(
     request: Request,
     user: User = Depends(rawat_jalan.LOKET),
-    nama_lengkap: str = Form(...),
-    nik: str | None = Form(None),
     db: AsyncSession = Depends(get_db),
 ):
-    nama = nama_lengkap.strip()
-    nik_bersih = (nik or "").strip() or None
+    input_pasien = identitas_pasien.baca_form(await request.form())
     format_json = request.headers.get("accept") == "application/json"
-    if not nama or len(nama) > 150:
-        pesan = "Isi nama lengkap pasien dengan maksimal 150 karakter."
-    elif nik_bersih and not re.fullmatch(r"[0-9]{16}", nik_bersih):
-        pesan = "NIK harus terdiri dari 16 digit."
+    try:
+        data_pasien = identitas_pasien.validasi(input_pasien)
+    except ValueError as error:
+        pesan = str(error)
     else:
         nomor_berikutnya = (await db.scalar(select(func.max(Pasien.id))) or 0) + 1
-        pasien_baru = Pasien(no_rm=f"RM-{nomor_berikutnya:06d}", nama_lengkap=nama, nik=nik_bersih)
+        no_rm = f"RM-{nomor_berikutnya:06d}"
+        if data_pasien["dasar_identitas"] == "tidak_dikenal":
+            data_pasien["nama_lengkap"] = f"Pasien tidak dikenal ({no_rm})"
+        pasien_baru = Pasien(no_rm=no_rm, **data_pasien)
         db.add(pasien_baru)
         try:
+            await db.flush()
+            await log(db, user, "create", "pasien", pasien_baru.id, pasien_baru.id,
+                      request.client.host if request.client else None)
             await db.commit()
         except IntegrityError:
             await db.rollback()
+            nik_bersih = data_pasien["nik"]
             nik_terdaftar = nik_bersih and await db.scalar(select(Pasien.id).where(Pasien.nik == nik_bersih))
             pesan = "NIK sudah terdaftar pada pasien lain." if nik_terdaftar else "Pendaftaran bentrok dengan data lain. Coba simpan kembali."
             if format_json:
                 return JSONResponse({"detail": pesan}, status_code=409)
+            await db.refresh(user)
         else:
             if format_json:
                 return JSONResponse({"no_rm": pasien_baru.no_rm, "nama_lengkap": pasien_baru.nama_lengkap},
@@ -88,7 +96,7 @@ async def proses_pendaftaran(
     return templates.TemplateResponse(
         request=request, name="pendaftaran.html",
         context={"active_menu": "pendaftaran", "daftar_pasien": daftar_pasien, "error_msg": pesan,
-                 "nama_lengkap": nama, "nik": nik_bersih},
+                 "input_pasien": input_pasien},
         status_code=400,
     )
 
@@ -115,18 +123,5 @@ async def modul_rawat_inap(request: Request, user: User = Depends(STAF)):
             "active_menu": "rawat_inap",
             "judul_modul": "Rawat Inap & Manajemen Bangsal",
             "deskripsi_modul": "Pemantauan ketersediaan tempat tidur (BED), visite dokter harian, dan asuhan keperawatan.",
-        },
-    )
-
-
-@app.get("/farmasi", response_class=HTMLResponse)
-async def modul_farmasi(request: Request, user: User = Depends(STAF)):
-    return templates.TemplateResponse(
-        request=request,
-        name="modul_placeholder.html",
-        context={
-            "active_menu": "farmasi",
-            "judul_modul": "Farmasi & E-Resep",
-            "deskripsi_modul": "Verifikasi resep elektronik dari poli/IGD, telaah obat, dan manajemen stok gudang farmasi.",
         },
     )

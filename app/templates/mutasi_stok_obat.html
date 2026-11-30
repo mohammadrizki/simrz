@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% block title %}Mutasi stok · SIMRZ{% endblock %}
+{% block content %}
+<h1 class="text-xl font-semibold">Mutasi stok · {{ stok.kode_obat }}</h1>
+<a href="/farmasi/stok" class="text-sm text-teal-800 underline">Kembali ke stok obat</a>
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-left text-sm">
+    <thead><tr><th scope="col" class="p-3">Waktu</th><th scope="col">Perubahan</th><th scope="col">Batch</th><th scope="col">Petugas</th><th scope="col">Referensi</th></tr></thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for item, petugas, nomor_batch in rows %}
+      <tr><td class="p-3">{{ waktu_kunjungan(item.dibuat_at) }}</td>
+        <td class="pr-3">{{ '%+d'|format(item.perubahan) }} {{ stok.satuan }}</td><td class="pr-3">{{ nomor_batch or "—" }}</td><td class="pr-3">{{ petugas }}</td>
+        <td class="pr-3">{% if item.saldo_hitung is not none %}
+          <strong>Stok opname</strong> · {{ item.saldo_hitung - item.perubahan }} → {{ item.saldo_hitung }} {{ stok.satuan }}
+          <span class="block">{{ item.catatan }}</span>
+          {% else %}{{ 'Resep #' ~ item.resep_id if item.resep_id else item.catatan }}{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="p-4">Belum ada mutasi.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

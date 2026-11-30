@@ -122,6 +122,8 @@ if (document.getElementById('tabel-antrean')) {
       diperiksa: 'Pemeriksaan dimulai.',
       selesai: 'Kunjungan diselesaikan.',
       batal: 'Kunjungan dibatalkan.',
+      emergensi: 'Kunjungan ditandai emergensi.',
+      emergensi_dicabut: 'Penanda emergensi dicabut.',
     };
     galatAksi.hidden = true;
     const tautan = document.createElement('a');

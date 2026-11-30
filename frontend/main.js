@@ -1,6 +1,9 @@
 import './style.css';
 import './workspace.js';
 import './pasien-tray.js';
+import './katalog-obat.js';
+import { pasangSaranIcd } from './saran-icd.js';
+import { pasangTrayResep } from './resep-soap.js';
 import 'preline';
 import htmx from 'htmx.org';
 import { Editor } from '@tiptap/core';
@@ -84,6 +87,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (hiddenInput) {
       hiddenInput.value = JSON.stringify(editor.getJSON());
     }
+
+    pasangSaranIcd(editor, document.getElementById('saran-icd'));
+    pasangTrayResep(editor, document.getElementById('tray-resep-soap'));
 
     // Tombol format dasar
     document.querySelector('[data-cmd="bold"]')?.addEventListener('click', () => {

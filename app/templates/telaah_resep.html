@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% block title %}Telaah resep · SIMRZ{% endblock %}
+{% block content %}
+<section class="max-w-2xl space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+  <h1 class="text-xl font-semibold">Telaah resep</h1>
+  <p class="text-sm">{{ pasien.nama_lengkap }} · {{ pasien.no_rm }}</p>
+  <p class="text-sm"><strong>{{ resep.obat }} · {{ resep.jumlah }} {{ resep.satuan }}</strong><br>{{ resep.aturan_pakai }}</p>
+  {% if resep.status == 'menunggu' %}
+  <form method="post" class="grid gap-3 text-sm">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="sebelumnya" value="{{ riwayat[0].TelaahResep.id if riwayat else 0 }}">
+    <label class="grid gap-1">Keputusan
+      <select name="keputusan" required class="rounded-lg border border-slate-300 p-2">
+        <option value="">Pilih keputusan</option>
+        <option value="disetujui">Setujui untuk disiapkan</option>
+        <option value="ditahan">Tahan untuk klarifikasi</option>
+      </select>
+    </label>
+    <label class="grid gap-1">Catatan telaah
+      <textarea name="catatan" maxlength="500" rows="3" class="rounded-lg border border-slate-300 p-2"></textarea>
+      <span class="text-xs text-slate-600">Isi alasan jika resep ditahan.</span>
+    </label>
+    <button class="w-fit rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Simpan telaah</button>
+  </form>
+  {% endif %}
+  {% if riwayat %}
+  <h2 class="font-semibold">Riwayat telaah</h2>
+  <ul class="divide-y divide-slate-200 text-sm">
+    {% for item, petugas in riwayat %}
+    <li class="space-y-1 py-2">
+      <p>{{ item.keputusan|capitalize }} · {{ petugas }} · {{ waktu_kunjungan(item.dibuat_at) }}</p>
+      {% if item.catatan %}<p class="whitespace-pre-wrap break-words">{{ item.catatan }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <a href="/farmasi" class="text-sm text-teal-800 underline">Kembali ke antrean</a>
+</section>
+{% endblock %}

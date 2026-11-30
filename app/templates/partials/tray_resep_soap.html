@@ -1,0 +1,36 @@
+{% if boleh_tulis_resep and terpilih.Kunjungan.status == 'diperiksa' %}
+<aside id="tray-resep-soap" aria-labelledby="judul-tray-resep" hidden
+       class="workspace-right-sidebar min-w-0 rounded-xl border border-slate-200 bg-white">
+  <form method="post" action="/farmasi/kunjungan/{{ terpilih.Kunjungan.id }}/resep/batch"
+        class="workspace-right-sidebar-form flex flex-col">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="id_permintaan" value="{{ id_permintaan_tray_resep }}">
+    <header class="flex items-center justify-between gap-3 border-b border-slate-200 p-4">
+      <h2 id="judul-tray-resep" class="font-semibold">Resep dari SOAP</h2>
+      <button type="button" data-tutup-resep class="text-sm font-medium text-slate-700 underline">Tutup</button>
+    </header>
+    <div class="grid gap-3 overflow-y-auto p-4 text-sm">
+      <label class="grid gap-1">Baris obat di bagian P
+        <select data-pilihan-resep class="w-full min-w-0 rounded-lg border border-slate-300 p-2"></select>
+      </label>
+      <p data-sumber-resep class="break-words rounded-lg bg-slate-50 p-2 text-slate-700"></p>
+      {% include "partials/input_katalog_obat.html" %}
+      <label class="grid gap-1">Aturan pakai
+        <textarea name="aturan_pakai" required maxlength="250" rows="2" class="rounded-lg border border-slate-300 p-2"></textarea>
+      </label>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="grid gap-1">Jumlah
+          <input name="jumlah" required type="number" min="1" max="2147483647" class="min-w-0 rounded-lg border border-slate-300 p-2">
+        </label>
+        <label class="grid gap-1">Satuan
+          <input name="satuan" required maxlength="40" class="min-w-0 rounded-lg border border-slate-300 p-2">
+        </label>
+      </div>
+    </div>
+    <footer class="space-y-2 border-t border-slate-200 p-4">
+      <p role="status" class="text-sm text-slate-700"></p>
+      <button type="submit" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Kirim resep</button>
+    </footer>
+  </form>
+</aside>
+{% endif %}

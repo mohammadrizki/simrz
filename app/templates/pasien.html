@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/waktu.html" import waktu_kunjungan %}
-{% from "partials/aksi_kunjungan.html" import aksi_kunjungan with context %}
+{% from "partials/aksi_kunjungan.html" import aksi_kunjungan, lencana_emergensi with context %}
 
 {% block title %}Pasien{% if pasien %} — {{ pasien.nama_lengkap }}{% endif %} · SIMRZ{% endblock %}
 
@@ -16,7 +16,7 @@
 <dl class="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
   <div><dt class="text-xs text-slate-600">Lokasi dan unit</dt><dd class="font-medium">{{ lokasi }} · {{ kunjungan.poli or 'Unit belum tercatat' }}</dd></div>
   <div><dt class="text-xs text-slate-600">DPJP</dt><dd class="font-medium">{{ dokter or 'Belum ditentukan' }}</dd></div>
-  <div><dt class="text-xs text-slate-600">Status</dt><dd class="mt-0.5">{{ status_kunjungan(kunjungan.status) }}</dd></div>
+  <div><dt class="text-xs text-slate-600">Status</dt><dd class="mt-0.5">{{ status_kunjungan(kunjungan.status) }} {{ lencana_emergensi(kunjungan) }}</dd></div>
 </dl>
 {% endmacro %}
 
@@ -29,12 +29,54 @@
       <p class="mt-1 text-sm text-slate-600">
         <span class="font-medium text-teal-800">{{ pasien.no_rm }}</span>
         {% if pasien.nik %}<span class="mx-1">·</span> NIK {{ pasien.nik }}{% endif %}
+        {% if pasien.dasar_identitas == 'tidak_dikenal' %}<span class="mx-1">·</span> Identitas sementara{% endif %}
       </p>
     </div>
     {% if boleh_daftar %}
     <a href="/rawat-jalan?no_rm={{ pasien.no_rm|urlencode }}" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Daftarkan kunjungan</a>
     {% endif %}
   </div>
+
+  {% if rekam_rujukan %}
+  <p class="rounded-lg bg-teal-50 p-3 text-sm text-teal-800">
+    Rekam rujukan <a href="/pasien/{{ rekam_rujukan.id }}" class="font-semibold underline">{{ rekam_rujukan.no_rm }}</a>.
+    Riwayat di halaman ini berasal dari nomor RM {{ pasien.no_rm }}.
+  </p>
+  {% endif %}
+
+  {% if rekam_tertaut %}
+  <div class="rounded-lg bg-teal-50 p-3 text-sm text-teal-800">
+    <p class="font-semibold">Rekam sementara tertaut</p>
+    <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+      {% for rekam in rekam_tertaut %}
+      <li><a href="/pasien/{{ rekam.id }}" class="underline">RM {{ rekam.no_rm }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <details class="border-t border-slate-200 pt-3">
+    <summary class="cursor-pointer text-sm font-semibold">Detail identitas dan data sosial</summary>
+    {% if boleh_daftar and pasien.dasar_identitas == 'tidak_dikenal' and not rekam_rujukan %}
+    <a href="/pasien/{{ pasien.id }}/identitas" class="mt-3 inline-block text-sm font-semibold text-teal-800 hover:underline">Lengkapi identitas</a>
+    {% endif %}
+    <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+      {% for label, nilai in [
+        ('Tanggal lahir', pasien.tanggal_lahir.strftime('%d/%m/%Y') if pasien.tanggal_lahir else none),
+        ('Jenis kelamin', identitas_pasien.JENIS_KELAMIN.get(pasien.jenis_kelamin)),
+        ('Alamat', pasien.alamat), ('Telepon pasien', pasien.telepon),
+        ('Agama', pasien.agama), ('Pekerjaan', pasien.pekerjaan),
+        ('Pendidikan', pasien.pendidikan), ('Status perkawinan', pasien.status_perkawinan),
+        ('Kontak terdekat', pasien.nama_kontak), ('Hubungan', pasien.hubungan_kontak),
+        ('Telepon kontak', pasien.telepon_kontak),
+      ] %}
+      <div><dt class="text-xs text-slate-600">{{ label }}</dt><dd>{{ nilai or 'Belum tercatat' }}</dd></div>
+      {% endfor %}
+      {% if pasien.dasar_identitas == 'surat_pengantar' %}
+      <div><dt class="text-xs text-slate-600">Surat pengantar</dt><dd>{{ pasien.instansi_pengantar }} · {{ pasien.nomor_surat_pengantar }}</dd></div>
+      {% endif %}
+    </dl>
+  </details>
 
   <div class="border-t border-slate-200 pt-3">
     {% if terpilih %}
@@ -43,6 +85,9 @@
       <p class="break-all text-xs text-slate-600">{{ waktu_kunjungan(terpilih.Kunjungan.masuk_at) }} · No. {{ terpilih.Kunjungan.no_kunjungan }}</p>
     </div>
     {{ konteks(terpilih) }}
+    {% if boleh_baca and (boleh_tulis or riwayat_triase) %}
+    {% include "partials/triase_kunjungan.html" %}
+    {% endif %}
     {% if terpilih.Kunjungan.status in ('terdaftar', 'diperiksa') %}
     <div class="mt-3 border-t border-slate-200 pt-3">
       <p class="mb-2 text-sm font-semibold">Langkah berikutnya</p>
@@ -60,7 +105,7 @@
       </div>
       {% if boleh_baca %}
       <p id="status-aksi-kunjungan" class="mt-2 text-sm text-red-700" role="alert" hidden>
-        Simpan atau bersihkan draf CPPT sebelum mengubah tahap kunjungan. <a href="#cppt" class="font-semibold underline">Kembali ke CPPT</a>
+        Simpan atau bersihkan draf CPPT sebelum melanjutkan tindakan ini. <a href="#cppt" class="font-semibold underline">Kembali ke CPPT</a>
       </p>
       {% endif %}
     </div>
@@ -178,6 +223,8 @@
 {% if terpilih and boleh_baca %}
 <div class="space-y-4">
   {% include "partials/pemeriksaan_kunjungan.html" %}
+  {% include "partials/penunjang_kunjungan.html" %}
+  {% include "partials/resep_kunjungan.html" %}
 </div>
 {% endif %}
 {% else %}
@@ -186,5 +233,11 @@
   <p class="mt-1 text-sm text-slate-700">Cari pasien berdasarkan nomor RM, NIK, atau nama, atau buka pasien dari antrean.</p>
   <a href="/rawat-jalan" class="mt-3 inline-block text-sm font-semibold text-teal-800 hover:underline">Lihat Antrean Pasien</a>
 </section>
+{% endif %}
+{% endblock %}
+
+{% block right_sidebar %}
+{% if terpilih and boleh_baca %}
+  {% include "partials/tray_resep_soap.html" %}
 {% endif %}
 {% endblock %}

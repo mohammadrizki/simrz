@@ -3,14 +3,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import StringConstraints
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_user, verify_csrf
-from app.database import get_db
-from app.models import Lokasi, Organisasi, Penjamin, PenempatanDokter, Role, UnitLayanan, User
+from app.database import get_db, settings
+from app.models import AksesUnitPetugas, Lokasi, Organisasi, Penjamin, PenempatanDokter, Role, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
+from app.services.cakupan_petugas import PERAN_PETUGAS_UNIT
 from app.services.workflow import log
 from app.templating import templates
 
@@ -39,6 +40,16 @@ async def halaman_fasilitas(request: Request, db: AsyncSession = Depends(get_db)
         .join(Lokasi, Lokasi.id == UnitLayanan.lokasi_id)
         .order_by(Lokasi.kode, UnitLayanan.kode, User.nama_lengkap)
     )).all()
+    petugas = (await db.scalars(
+        select(User).where(User.is_active.is_(True), User.role.in_(PERAN_PETUGAS_UNIT)).order_by(User.nama_lengkap)
+    )).all()
+    cakupan = (await db.execute(
+        select(AksesUnitPetugas, User, UnitLayanan, Lokasi)
+        .join(User, User.id == AksesUnitPetugas.user_id)
+        .join(UnitLayanan, UnitLayanan.id == AksesUnitPetugas.unit_layanan_id)
+        .join(Lokasi, Lokasi.id == UnitLayanan.lokasi_id)
+        .order_by(User.nama_lengkap, Lokasi.nama, UnitLayanan.nama)
+    )).all()
     return templates.TemplateResponse(request=request, name="fasilitas.html", context={
         "active_menu": "fasilitas",
         "organisasi": organisasi,
@@ -47,6 +58,7 @@ async def halaman_fasilitas(request: Request, db: AsyncSession = Depends(get_db)
         "penjamin": penjamin,
         "dokter": dokter,
         "penempatan": penempatan,
+        "petugas": petugas, "cakupan": cakupan, "pembatasan_unit": settings.batasi_akses_unit,
     })
 
 
@@ -136,3 +148,36 @@ async def ubah_status_penempatan(
         return RedirectResponse("/fasilitas", status_code=303)
     penempatan.aktif = aktif
     return await simpan_master(db, request, user, penempatan, "activate" if aktif else "deactivate")
+
+
+@router.post("/akses-unit", dependencies=[Depends(verify_csrf)])
+async def atur_akses_unit(
+    request: Request, user_id: Annotated[int, Form(gt=0)], unit_id: Annotated[int, Form(gt=0)],
+    aktif: Annotated[bool, Form()], admin: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    if aktif:
+        petugas = await db.get(User, user_id)
+        if petugas is None or not petugas.is_active or petugas.role not in PERAN_PETUGAS_UNIT:
+            raise HTTPException(422, "Pilih akun petugas aktif.")
+        if await db.get(UnitLayanan, unit_id) is None:
+            raise HTTPException(404, "Unit layanan tidak ditemukan.")
+        if await db.get(AksesUnitPetugas, (user_id, unit_id)) is not None:
+            return RedirectResponse("/fasilitas#akses-unit", status_code=303)
+        db.add(AksesUnitPetugas(user_id=user_id, unit_layanan_id=unit_id))
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+            if await db.get(AksesUnitPetugas, (user_id, unit_id)) is None:
+                raise
+            return RedirectResponse("/fasilitas#akses-unit", status_code=303)
+    else:
+        dihapus = await db.scalar(delete(AksesUnitPetugas)
+            .where(AksesUnitPetugas.user_id == user_id, AksesUnitPetugas.unit_layanan_id == unit_id)
+            .returning(AksesUnitPetugas.user_id))
+        if dihapus is None:
+            return RedirectResponse("/fasilitas#akses-unit", status_code=303)
+    await log(db, admin, "grant_unit" if aktif else "revoke_unit", f"akses_unit:{unit_id}", user_id,
+              ip=request.client.host if request.client else None)
+    await db.commit()
+    return RedirectResponse("/fasilitas#akses-unit", status_code=303)

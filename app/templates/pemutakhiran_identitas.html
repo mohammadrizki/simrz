@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Lengkapi identitas — SIMRZ{% endblock %}
+
+{% block content %}
+<section class="max-w-xl rounded-xl border border-slate-200 bg-white p-4">
+  <a href="/pasien/{{ pasien.id }}" class="text-sm font-medium text-teal-800 hover:underline">← Kembali ke pasien</a>
+  <h1 class="mt-3 text-xl font-semibold">Lengkapi identitas</h1>
+  <p class="mt-1 text-sm text-slate-600">{{ pasien.nama_lengkap }} · No. RM {{ pasien.no_rm }}</p>
+  {% if galat %}
+  <p class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{{ galat }}</p>
+  {% endif %}
+  {% if duplikat_id %}
+  <a href="/pasien/{{ pasien.id }}/identitas/bandingkan?dengan={{ duplikat_id }}"
+    class="mt-3 inline-block text-sm font-semibold text-teal-800 hover:underline">Bandingkan kedua rekam</a>
+  {% endif %}
+
+  <form method="post" action="/pasien/{{ pasien.id }}/identitas" data-identitas-pasien class="mt-4 space-y-3">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    {% include "partials/field_identitas_pasien.html" %}
+    <button type="submit" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Simpan identitas</button>
+  </form>
+</section>
+{% endblock %}

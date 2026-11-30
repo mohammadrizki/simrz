@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}Pratinjau konsolidasi — SIMRZ{% endblock %}
+
+{% block content %}
+<a href="/tinjauan-identitas" class="text-sm font-medium text-teal-800 hover:underline">← Tinjauan Identitas</a>
+<h1 class="text-xl font-semibold">Pratinjau konsolidasi</h1>
+<p class="text-sm text-slate-700">Rangkuman dampak konsolidasi kedua rekam.</p>
+
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-left text-sm" aria-label="Dampak konsolidasi per rekam">
+    <thead class="bg-slate-50 text-slate-700">
+      <tr>
+        <th scope="col" class="px-3 py-3">Data terkait</th>
+        <th scope="col" class="px-3 py-3">Rekam yang diajukan<br>
+          <a href="/pasien/{{ sementara.id }}" class="font-medium text-teal-800 hover:underline">{{ sementara.no_rm }}</a> · {{ sementara.nama_lengkap }}
+        </th>
+        <th scope="col" class="px-3 py-3">Usulan rekam rujukan<br>
+          <a href="/pasien/{{ kandidat.id }}" class="font-medium text-teal-800 hover:underline">{{ kandidat.no_rm }}</a> · {{ kandidat.nama_lengkap }}
+        </th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for label, asal, tujuan in rangkuman %}
+      <tr>
+        <th scope="row" class="px-3 py-2 font-medium">{{ label }}</th>
+        <td class="px-3 py-2 tabular-nums">{{ asal }}</td>
+        <td class="px-3 py-2 tabular-nums">{{ tujuan }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if sementara.dasar_identitas != 'tidak_dikenal' or not kandidat.nik or penempatan_bersama or keputusan_lain %}
+<section class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+  <h2 class="font-semibold">Perlu ditinjau</h2>
+  <ul class="mt-2 list-disc space-y-1 ps-5">
+    {% if sementara.dasar_identitas != 'tidak_dikenal' %}<li>Rekam yang diajukan sudah memiliki dasar identitas selain status sementara.</li>{% endif %}
+    {% if not kandidat.nik %}<li>NIK belum tercatat pada usulan rekam rujukan.</li>{% endif %}
+    {% if penempatan_bersama %}<li>{{ penempatan_bersama }} penempatan mahasiswa merujuk kedua rekam. Tinjau penugasan dan izin baca per penempatan.</li>{% endif %}
+    {% if keputusan_lain %}<li>Ada keputusan Orang yang sama lain untuk rekam yang diajukan.</li>{% endif %}
+  </ul>
+</section>
+{% endif %}
+<section class="rounded-xl border border-slate-200 bg-white p-4">
+  {% if tautan and tautan.aktif and tautan.tinjauan_id != tinjauan.id %}
+  <p class="text-sm">Rekam ini sudah memiliki tautan melalui tinjauan lain.</p>
+  {% elif sementara.dasar_identitas == 'tidak_dikenal' and kandidat.nik %}
+  {% set sudah = tautan and tautan.aktif %}
+  <p class="mb-3 text-sm text-slate-700">{{ 'Tautan ke rekam rujukan aktif.' if sudah else 'Tautan menampilkan rekam rujukan di ruang kerja pasien. Riwayat kunjungan tetap pada masing-masing rekam.' }}</p>
+  <form method="post" action="/tinjauan-identitas/{{ tinjauan.id }}/tautan">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <button name="aktif" value="{{ 'false' if sudah else 'true' }}" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">
+      {{ 'Cabut tautan' if sudah else 'Tautkan ke rekam rujukan' }}
+    </button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
