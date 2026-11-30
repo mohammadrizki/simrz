@@ -1,0 +1,35 @@
+<tr id="baris-{{ png.id }}" class="align-middle">
+  <td class="px-3 py-2.5">
+    <div class="flex items-center gap-x-2">
+      <span class="text-xs font-bold text-blue-600">{{ pasien.no_rm }}</span>
+      <span class="text-sm font-semibold text-slate-900">{{ pasien.nama_lengkap }}</span>
+    </div>
+    <p class="text-[11px] text-slate-400">Ditugaskan {{ png.mulai.strftime('%d/%m/%Y') }}{% if png.selesai %} · sampai {{ png.selesai.strftime('%d/%m/%Y') }}{% else %} · tanpa batas akhir{% endif %}</p>
+    {% if error %}<p class="mt-1 text-[11px] font-medium text-red-600" role="alert">{{ error }}</p>{% endif %}
+  </td>
+  {% for b in bagian_list %}
+  <td class="px-3 py-2.5 text-center">
+    {% if b in tersedia %}
+    <label class="relative inline-block w-9 h-5 cursor-pointer" title="{{ label[b] }}">
+      <input type="checkbox" class="peer sr-only" aria-label="{{ label[b] }} untuk {{ pasien.nama_lengkap }}"
+        {% if b in aktif %}checked{% endif %}
+        hx-post="/pembimbing/akses/{{ png.id }}/bagian/{{ b.value }}"
+        hx-trigger="change" hx-target="#baris-{{ png.id }}" hx-swap="outerHTML"
+        hx-vals="js:{diizinkan: event.target.checked}">
+      <span class="absolute inset-0 rounded-full bg-slate-200 transition peer-checked:bg-blue-600"></span>
+      <span class="absolute top-0.5 start-0.5 size-4 rounded-full bg-white shadow transition peer-checked:translate-x-4"></span>
+    </label>
+    {% else %}
+    <span class="text-[10px] text-slate-300" title="Modul belum tersedia">segera</span>
+    {% endif %}
+  </td>
+  {% endfor %}
+  <td class="px-3 py-2.5 text-end whitespace-nowrap">
+    <button type="button" hx-post="/pembimbing/akses/{{ png.id }}/semua" hx-vals='{"diizinkan": "true"}'
+      hx-target="#baris-{{ png.id }}" hx-swap="outerHTML"
+      class="py-1 px-2 text-[11px] font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50">Izinkan semua</button>
+    <button type="button" hx-post="/pembimbing/akses/{{ png.id }}/semua" hx-vals='{"diizinkan": "false"}'
+      hx-target="#baris-{{ png.id }}" hx-swap="outerHTML"
+      class="py-1 px-2 text-[11px] font-medium rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50">Cabut semua</button>
+  </td>
+</tr>

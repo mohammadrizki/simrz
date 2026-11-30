@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}Antrean Pasien — SIMRZ{% endblock %}
+
+{% block content %}
+<div class="space-y-4">
+  <h1 class="text-xl font-semibold text-slate-900">Antrean Pasien</h1>
+  {% if lokasi|length > 1 %}
+  <nav aria-label="Lokasi antrean" class="flex flex-wrap gap-3 text-sm">
+    <a href="/rawat-jalan{% if tahap %}?tahap={{ tahap }}{% endif %}" {% if lokasi_id is none %}aria-current="page"{% endif %} class="text-blue-700">Semua lokasi</a>
+    {% for item in lokasi %}
+    <a href="/rawat-jalan?lokasi_id={{ item.id }}{% if tahap %}&amp;tahap={{ tahap }}{% endif %}" {% if lokasi_id == item.id %}aria-current="page"{% endif %} class="text-blue-700">{{ item.nama }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  {% if boleh_daftar and unit and penjamin %}
+  <form id="form-daftar-kunjungan" method="post" action="/rawat-jalan" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <label class="grid min-w-0 gap-1 text-sm">
+      Nomor RM/Nama Pasien
+      <input type="hidden" id="antrean-no-rm" name="no_rm" value="{{ pasien_terpilih.no_rm if pasien_terpilih else '' }}">
+      <input type="search" id="cari-pasien-antrean" name="q" autocomplete="off" placeholder="Ketik nomor RM atau nama"
+        value="{{ pasien_terpilih.no_rm ~ ' · ' ~ pasien_terpilih.nama_lengkap if pasien_terpilih else '' }}"
+        aria-controls="pilihan-pasien" hx-get="/api/cari-pasien" hx-vals='{"tampilan":"pilih"}'
+        hx-trigger="input changed delay:250ms" hx-sync="this:replace" hx-params="q,tampilan" hx-target="#pilihan-pasien"
+        class="min-h-10 w-full rounded-lg border border-slate-300 px-3 py-2 sm:w-64">
+    </label>
+    <label class="grid gap-1 text-sm">
+      Unit rawat jalan
+      <select id="unit-pendaftaran" name="unit_layanan_id" required class="rounded-lg border border-slate-300 p-2">
+        {% if unit|length > 1 %}<option value="">Pilih unit</option>{% endif %}
+        {% for item, tempat in unit %}
+        <option value="{{ item.id }}">{{ item.nama }}{% if lokasi|length > 1 %} · {{ tempat.nama }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="grid gap-1 text-sm">
+      Penjamin
+      <select name="penjamin_id" required class="rounded-lg border border-slate-300 p-2">
+        {% if penjamin|length > 1 %}<option value="">Pilih penjamin</option>{% endif %}
+        {% for item in penjamin %}<option value="{{ item.id }}">{{ item.nama }}</option>{% endfor %}
+      </select>
+    </label>
+    {% if dokter %}
+    <label class="grid gap-1 text-sm">
+      DPJP (opsional)
+      <select id="dpjp-pendaftaran" name="dokter_id" class="rounded-lg border border-slate-300 p-2">
+        <option value="">Belum ditentukan</option>
+        {% for layanan, tempat in unit %}
+        <optgroup label="{{ tempat.nama }} · {{ layanan.nama }}" data-unit="{{ layanan.id }}">
+          {% for penempatan, akun in dokter if penempatan.unit_layanan_id == layanan.id %}
+          <option value="{{ akun.id }}">{{ akun.nama_lengkap }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <button id="daftarkan-kunjungan" {% if not pasien_terpilih %}disabled{% endif %}
+      class="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">Daftarkan kunjungan</button>
+    <a id="buka-pasien-baru" href="/pendaftaran" aria-haspopup="dialog" aria-controls="tray-pasien-baru"
+      class="p-2 text-sm font-medium text-teal-800 hover:underline">Pasien baru</a>
+  </form>
+  <p id="galat-kunjungan" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
+  <p id="status-kunjungan" role="status" class="text-sm font-medium text-teal-800 empty:hidden"></p>
+  <p id="status-pasien-baru" role="status" class="text-sm font-medium text-teal-800 empty:hidden"></p>
+  {% elif boleh_daftar %}
+  <p class="text-sm text-slate-600">Tambahkan unit rawat jalan dan penjamin di Master Fasilitas untuk membuka pendaftaran.</p>
+  {% endif %}
+  <p id="status-aksi-antrean" role="status" class="text-sm font-medium text-teal-800 empty:hidden"></p>
+  <p id="galat-aksi-antrean" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
+  {% include "partials/tabel_antrean.html" %}
+</div>
+{% if boleh_daftar and unit and penjamin %}
+  {% include "partials/tray_pasien_baru.html" %}
+  {% include "partials/hasil_cari_antrean.html" %}
+{% endif %}
+{% if boleh_daftar and unit and penjamin and dokter %}
+<script>
+  (() => {
+    const unit = document.getElementById('unit-pendaftaran');
+    const dpjp = document.getElementById('dpjp-pendaftaran');
+    function filterDoctors() {
+      for (const group of dpjp.querySelectorAll('optgroup')) {
+        group.disabled = group.dataset.unit !== unit.value || !group.children.length;
+        group.hidden = group.disabled;
+      }
+      if (dpjp.selectedOptions[0]?.parentElement.disabled) dpjp.selectedIndex = 0;
+    }
+    unit.addEventListener('change', filterDoctors);
+    filterDoctors();
+  })();
+</script>
+{% endif %}
+{% endblock %}

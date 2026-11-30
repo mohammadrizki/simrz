@@ -1,0 +1,77 @@
+{% from "partials/tabel_pemeriksaan.html" import tabel_vital, tabel_diagnosis %}
+{% set kunjungan = terpilih.Kunjungan %}
+
+{% macro angka(nama, label, satuan, maks, langkah='1', nilai=none) %}
+<label class="grid gap-1 text-sm">
+  {{ label }} <span class="text-xs text-slate-600">{{ satuan }}</span>
+  <input name="{{ nama }}" type="number" min="0" max="{{ maks }}" step="{{ langkah }}"{% if nilai is not none %} value="{{ nilai }}"{% endif %} class="min-w-0 rounded-lg border border-slate-300 p-2">
+</label>
+{% endmacro %}
+
+{% macro rincian_koreksi(catatan) %}
+{% if catatan %}
+  <input type="hidden" name="koreksi_id" value="{{ catatan.id }}">
+  <label class="grid w-full gap-1 text-sm">Alasan koreksi
+    <textarea name="alasan_koreksi" required maxlength="250" rows="2" class="rounded-lg border border-slate-300 p-2"></textarea>
+  </label>
+  <a href="/pasien/{{ pasien.id }}?kunjungan_id={{ kunjungan.id }}" class="text-sm text-slate-700 hover:underline">Batal koreksi</a>
+{% endif %}
+{% endmacro %}
+
+<section id="tanda-vital" aria-labelledby="judul-vital" class="scroll-mt-20 rounded-xl border border-slate-200 bg-white">
+  <h2 id="judul-vital" class="px-4 py-3 font-semibold">Tanda vital</h2>
+  {% if boleh_tulis %}
+  <details class="border-t border-slate-200 px-4 py-3"{% if edit_vital %} open{% endif %}>
+    <summary class="cursor-pointer text-sm font-semibold text-teal-800">{{ 'Koreksi tanda vital #' ~ edit_vital.id if edit_vital else 'Catat tanda vital' }}</summary>
+    <form method="post" action="/pasien/{{ pasien.id }}/kunjungan/{{ kunjungan.id }}/tanda-vital" class="mt-3 space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <p class="text-sm text-slate-600">Isi pengukuran yang tersedia. Untuk tekanan darah, isi kedua angka.</p>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {{ angka('sistolik', 'Sistolik', 'mmHg', 999, nilai=edit_vital.sistolik if edit_vital else none) }}
+        {{ angka('diastolik', 'Diastolik', 'mmHg', 999, nilai=edit_vital.diastolik if edit_vital else none) }}
+        {{ angka('nadi', 'Nadi', 'kali/menit', 999, nilai=edit_vital.nadi if edit_vital else none) }}
+        {{ angka('respirasi', 'Respirasi', 'kali/menit', 999, nilai=edit_vital.respirasi if edit_vital else none) }}
+        {{ angka('suhu', 'Suhu', '°C', '999.9', '0.1', nilai=edit_vital.suhu if edit_vital else none) }}
+        {{ angka('saturasi', 'SpO₂', '%', 100, nilai=edit_vital.saturasi if edit_vital else none) }}
+        {{ angka('berat', 'Berat', 'kg', '9999.9', '0.1', nilai=edit_vital.berat if edit_vital else none) }}
+      </div>
+      {{ rincian_koreksi(edit_vital) }}
+      <button class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">{{ 'Simpan koreksi' if edit_vital else 'Simpan tanda vital' }}</button>
+    </form>
+  </details>
+  {% endif %}
+  {{ tabel_vital(tanda_vital, tampilkan_riwayat=true,
+                  tautan_koreksi='/pasien/' ~ pasien.id ~ '?kunjungan_id=' ~ kunjungan.id ~ '&koreksi_vital=' if boleh_tulis else none) }}
+</section>
+
+{% include "partials/cppt_kunjungan.html" %}
+
+<section id="diagnosis" aria-labelledby="judul-diagnosis" class="scroll-mt-20 rounded-xl border border-slate-200 bg-white">
+  <h2 id="judul-diagnosis" class="px-4 py-3 font-semibold">Diagnosis</h2>
+  {% if boleh_tulis and boleh_diagnosis %}
+  <details class="border-t border-slate-200 px-4 py-3"{% if edit_diagnosis %} open{% endif %}>
+    <summary class="cursor-pointer text-sm font-semibold text-teal-800">{{ 'Koreksi diagnosis #' ~ edit_diagnosis.id if edit_diagnosis else 'Catat diagnosis' }}</summary>
+    <form method="post" action="/pasien/{{ pasien.id }}/kunjungan/{{ kunjungan.id }}/diagnosis" class="mt-3 flex flex-wrap items-end gap-3">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <label class="grid gap-1 text-sm">Versi
+        <select name="versi_icd" class="rounded-lg border border-slate-300 p-2">
+          <option value="10">ICD-10</option><option value="11"{% if edit_diagnosis and edit_diagnosis.versi_icd == '11' %} selected{% endif %}>ICD-11</option>
+        </select>
+      </label>
+      <label class="grid gap-1 text-sm">Kode
+        <input name="kode_icd" required maxlength="15"{% if edit_diagnosis %} value="{{ edit_diagnosis.kode_icd }}"{% endif %} class="w-32 rounded-lg border border-slate-300 p-2">
+      </label>
+      <label class="grid max-w-full gap-1 text-sm">Keterangan
+        <input name="keterangan" required maxlength="150"{% if edit_diagnosis %} value="{{ edit_diagnosis.keterangan }}"{% endif %} class="rounded-lg border border-slate-300 p-2">
+      </label>
+      <label class="flex items-center gap-2 py-2 text-sm">
+        <input name="utama" type="checkbox" value="true"{% if edit_diagnosis and edit_diagnosis.utama %} checked{% endif %}> Diagnosis utama
+      </label>
+      {{ rincian_koreksi(edit_diagnosis) }}
+      <button class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">{{ 'Simpan koreksi' if edit_diagnosis else 'Simpan diagnosis' }}</button>
+    </form>
+  </details>
+  {% endif %}
+  {{ tabel_diagnosis(diagnosis, tampilkan_riwayat=true,
+                      tautan_koreksi='/pasien/' ~ pasien.id ~ '?kunjungan_id=' ~ kunjungan.id ~ '&koreksi_diagnosis=' if boleh_tulis and boleh_diagnosis else none) }}
+</section>

@@ -1,0 +1,138 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import StringConstraints
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import require_user, verify_csrf
+from app.database import get_db
+from app.models import Lokasi, Organisasi, Penjamin, PenempatanDokter, Role, UnitLayanan, User
+from app.models.auth import PERAN_DOKTER
+from app.services.workflow import log
+from app.templating import templates
+
+ADMIN = require_user(Role.ADMIN)
+router = APIRouter(prefix="/fasilitas", dependencies=[Depends(ADMIN)])
+Kode = Annotated[str, Form(), StringConstraints(strip_whitespace=True, pattern=r"^[a-zA-Z0-9_-]{1,30}$")]
+Nama = Annotated[str, Form(), StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+@router.get("", response_class=HTMLResponse)
+async def halaman_fasilitas(request: Request, db: AsyncSession = Depends(get_db)):
+    organisasi = await db.get(Organisasi, 1)
+    lokasi = (await db.scalars(select(Lokasi).order_by(Lokasi.kode))).all()
+    unit = (await db.execute(
+        select(UnitLayanan, Lokasi).join(Lokasi).order_by(Lokasi.kode, UnitLayanan.kode)
+    )).all()
+    penjamin = (await db.scalars(select(Penjamin).order_by(Penjamin.kode))).all()
+    dokter = (await db.scalars(
+        select(User).where(User.role.in_(PERAN_DOKTER), User.is_active.is_(True))
+        .order_by(User.nama_lengkap, User.id)
+    )).all()
+    penempatan = (await db.execute(
+        select(PenempatanDokter, User, UnitLayanan, Lokasi)
+        .join(User, User.id == PenempatanDokter.dokter_id)
+        .join(UnitLayanan, UnitLayanan.id == PenempatanDokter.unit_layanan_id)
+        .join(Lokasi, Lokasi.id == UnitLayanan.lokasi_id)
+        .order_by(Lokasi.kode, UnitLayanan.kode, User.nama_lengkap)
+    )).all()
+    return templates.TemplateResponse(request=request, name="fasilitas.html", context={
+        "active_menu": "fasilitas",
+        "organisasi": organisasi,
+        "lokasi": lokasi,
+        "unit": unit,
+        "penjamin": penjamin,
+        "dokter": dokter,
+        "penempatan": penempatan,
+    })
+
+
+async def simpan_master(
+    db: AsyncSession, request: Request, user: User,
+    data: Organisasi | Lokasi | UnitLayanan | Penjamin | PenempatanDokter, aksi: str = "create",
+) -> RedirectResponse:
+    db.add(data)
+    try:
+        await db.flush()
+        await log(db, user, aksi, data.__tablename__, data.id,
+                  ip=request.client.host if request.client else None)
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "Data sudah terdaftar atau referensi master tidak ada.") from None
+    return RedirectResponse("/fasilitas", status_code=303)
+
+
+@router.post("/organisasi", dependencies=[Depends(verify_csrf)])
+async def ubah_organisasi(
+    request: Request, nama: Nama, user: User = Depends(ADMIN),
+    db: AsyncSession = Depends(get_db),
+):
+    organisasi = await db.get(Organisasi, 1)
+    organisasi.nama = nama
+    return await simpan_master(db, request, user, organisasi, "update")
+
+
+@router.post("/lokasi", dependencies=[Depends(verify_csrf)])
+async def tambah_lokasi(
+    request: Request, kode: Kode, nama: Nama, user: User = Depends(ADMIN),
+    db: AsyncSession = Depends(get_db),
+):
+    lokasi = Lokasi(organisasi_id=1, kode=kode.upper(), nama=nama)
+    return await simpan_master(db, request, user, lokasi)
+
+
+@router.post("/unit", dependencies=[Depends(verify_csrf)])
+async def tambah_unit(
+    request: Request, lokasi_id: Annotated[int, Form(gt=0)], kode: Kode, nama: Nama,
+    user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    if await db.get(Lokasi, lokasi_id) is None:
+        raise HTTPException(404, "Lokasi tidak ditemukan.")
+    unit = UnitLayanan(lokasi_id=lokasi_id, kode=kode.upper(), nama=nama)
+    return await simpan_master(db, request, user, unit)
+
+
+@router.post("/penjamin", dependencies=[Depends(verify_csrf)])
+async def tambah_penjamin(
+    request: Request, kode: Kode, nama: Nama, user: User = Depends(ADMIN),
+    db: AsyncSession = Depends(get_db),
+):
+    penjamin = Penjamin(kode=kode.upper(), nama=nama)
+    return await simpan_master(db, request, user, penjamin)
+
+
+@router.post("/penempatan-dokter", dependencies=[Depends(verify_csrf)])
+async def tempatkan_dokter(
+    request: Request, dokter_id: Annotated[int, Form(gt=0)],
+    unit_layanan_id: Annotated[int, Form(gt=0)],
+    user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    dokter = await db.get(User, dokter_id)
+    if dokter is None or not dokter.is_active or dokter.role not in PERAN_DOKTER:
+        raise HTTPException(422, "Pilih akun dokter yang aktif.")
+    if await db.get(UnitLayanan, unit_layanan_id) is None:
+        raise HTTPException(404, "Unit layanan tidak ditemukan.")
+    penempatan = PenempatanDokter(dokter_id=dokter_id, unit_layanan_id=unit_layanan_id)
+    return await simpan_master(db, request, user, penempatan)
+
+
+@router.post("/penempatan-dokter/{penempatan_id}", dependencies=[Depends(verify_csrf)])
+async def ubah_status_penempatan(
+    request: Request, penempatan_id: int, aktif: Annotated[bool, Form()],
+    user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    penempatan = await db.get(PenempatanDokter, penempatan_id)
+    if penempatan is None:
+        raise HTTPException(404, "Penempatan dokter tidak ditemukan.")
+    if aktif:
+        dokter = await db.get(User, penempatan.dokter_id)
+        if dokter is None or not dokter.is_active or dokter.role not in PERAN_DOKTER:
+            raise HTTPException(422, "Akun dokter harus aktif.")
+    if penempatan.aktif == aktif:
+        return RedirectResponse("/fasilitas", status_code=303)
+    penempatan.aktif = aktif
+    return await simpan_master(db, request, user, penempatan, "activate" if aktif else "deactivate")

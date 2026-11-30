@@ -1,111 +1,41 @@
-import json
+import re
+
 from fastapi import FastAPI, Request, Form, Depends
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, func, or_
+from starlette.middleware.sessions import SessionMiddleware
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import get_db
-from app.models.emr import Pasien, CatatanSOAP
-from app.utils.tiptap_renderer import tiptap_to_html
+from app.auth import require_user, verify_csrf
+from app.database import get_db, settings
+from app.models.auth import PERAN_DOKTER, Role, User
+from app.models.emr import Pasien
+from app.routers import auth_routes, fasilitas, mahasiswa, pasien, pembimbing, rawat_jalan
+from app.templating import templates
 
 app = FastAPI(title="SIMRS API")
 
+app.add_middleware(
+    SessionMiddleware, secret_key=settings.secret_key, session_cookie="simrz_session",
+    max_age=8 * 3600, same_site="lax", https_only=settings.cookie_https_only,
+)
 app.mount("/static", StaticFiles(directory="static"), name="static")
-templates = Jinja2Templates(directory="app/templates")
-templates.env.filters["tiptap_html"] = tiptap_to_html
+app.include_router(auth_routes.router)
+app.include_router(pembimbing.router)
+app.include_router(mahasiswa.router)
+app.include_router(rawat_jalan.router)
+app.include_router(fasilitas.router)
+app.include_router(pasien.router)
 
-
-@app.get("/", response_class=HTMLResponse)
-async def halaman_emr(
-    request: Request,
-    pasien_id: int | None = None,
-    db: AsyncSession = Depends(get_db),
-):
-    all_res = await db.execute(select(Pasien).order_by(Pasien.id.desc()))
-    semua_pasien = all_res.scalars().all()
-
-    if not semua_pasien:
-        pasien_awal = Pasien(no_rm="RM-000001", nama_lengkap="Budi Santoso", nik="5201010101900001")
-        db.add(pasien_awal)
-        await db.commit()
-        await db.refresh(pasien_awal)
-        semua_pasien = [pasien_awal]
-
-    pasien = next((p for p in semua_pasien if p.id == pasien_id), semua_pasien[0])
-
-    soap_res = await db.execute(
-        select(CatatanSOAP)
-        .where(CatatanSOAP.pasien_id == pasien.id)
-        .order_by(CatatanSOAP.created_at.desc())
-    )
-    riwayat_soap = soap_res.scalars().all()
-
-    return templates.TemplateResponse(
-        request=request,
-        name="index.html",
-        context={
-            "active_menu": "poli",
-            "pasien": pasien,
-            "semua_pasien": semua_pasien,
-            "riwayat_soap": riwayat_soap,
-        },
-    )
-
-
-@app.get("/api/cari-pasien", response_class=HTMLResponse)
-async def api_cari_pasien(
-    request: Request,
-    q: str = "",
-    db: AsyncSession = Depends(get_db),
-):
-    keyword = q.strip()
-    hasil = []
-    if keyword:
-        pattern = f"%{keyword}%"
-        stmt = (
-            select(Pasien)
-            .where(
-                or_(
-                    Pasien.no_rm.ilike(pattern),
-                    Pasien.nama_lengkap.ilike(pattern),
-                    Pasien.nik.ilike(pattern),
-                )
-            )
-            .order_by(Pasien.id.desc())
-            .limit(8)
-        )
-        res = await db.execute(stmt)
-        hasil = res.scalars().all()
-
-    return templates.TemplateResponse(
-        request=request,
-        name="partials/hasil_cari_pasien.html",
-        context={"q": keyword, "hasil": hasil},
-    )
-
-
-@app.post("/simpan-soap")
-async def simpan_soap(
-    pasien_id: int = Form(...),
-    soap_data: str = Form(...),
-    db: AsyncSession = Depends(get_db),
-):
-    parsed_json = json.loads(soap_data) if soap_data else {}
-    catatan_baru = CatatanSOAP(
-        pasien_id=pasien_id,
-        dokter_nama="dr. Ahmad Sp.PD",
-        konten_tiptap=parsed_json,
-    )
-    db.add(catatan_baru)
-    await db.commit()
-    return RedirectResponse(url=f"/?pasien_id={pasien_id}", status_code=303)
+# Who may use which part of the REAL medical record and hospital modules.
+# Students are deliberately excluded: they work on their own practice copy (see /mahasiswa).
+STAF = require_user(*PERAN_DOKTER, Role.NURSE, Role.ADMIN, Role.REGISTRAR, Role.PHARMACIST)
 
 
 @app.get("/pendaftaran", response_class=HTMLResponse)
-async def halaman_pendaftaran(request: Request, db: AsyncSession = Depends(get_db)):
+async def halaman_pendaftaran(request: Request, user: User = Depends(rawat_jalan.LOKET), db: AsyncSession = Depends(get_db)):
     res = await db.execute(select(Pasien).order_by(Pasien.id.desc()))
     daftar_pasien = res.scalars().all()
     return templates.TemplateResponse(
@@ -119,48 +49,52 @@ async def halaman_pendaftaran(request: Request, db: AsyncSession = Depends(get_d
     )
 
 
-@app.post("/pendaftaran", response_class=HTMLResponse)
+@app.post("/pendaftaran", response_class=HTMLResponse, dependencies=[Depends(verify_csrf)])
 async def proses_pendaftaran(
     request: Request,
+    user: User = Depends(rawat_jalan.LOKET),
     nama_lengkap: str = Form(...),
     nik: str | None = Form(None),
     db: AsyncSession = Depends(get_db),
 ):
-    max_id_res = await db.execute(select(func.max(Pasien.id)))
-    next_num = (max_id_res.scalar() or 0) + 1
-    no_rm_baru = f"RM-{next_num:06d}"
+    nama = nama_lengkap.strip()
+    nik_bersih = (nik or "").strip() or None
+    format_json = request.headers.get("accept") == "application/json"
+    if not nama or len(nama) > 150:
+        pesan = "Isi nama lengkap pasien dengan maksimal 150 karakter."
+    elif nik_bersih and not re.fullmatch(r"[0-9]{16}", nik_bersih):
+        pesan = "NIK harus terdiri dari 16 digit."
+    else:
+        nomor_berikutnya = (await db.scalar(select(func.max(Pasien.id))) or 0) + 1
+        pasien_baru = Pasien(no_rm=f"RM-{nomor_berikutnya:06d}", nama_lengkap=nama, nik=nik_bersih)
+        db.add(pasien_baru)
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            nik_terdaftar = nik_bersih and await db.scalar(select(Pasien.id).where(Pasien.nik == nik_bersih))
+            pesan = "NIK sudah terdaftar pada pasien lain." if nik_terdaftar else "Pendaftaran bentrok dengan data lain. Coba simpan kembali."
+            if format_json:
+                return JSONResponse({"detail": pesan}, status_code=409)
+        else:
+            if format_json:
+                return JSONResponse({"no_rm": pasien_baru.no_rm, "nama_lengkap": pasien_baru.nama_lengkap},
+                                    status_code=201, headers={"Cache-Control": "no-store"})
+            return RedirectResponse(url=f"/pasien/{pasien_baru.id}", status_code=303)
 
-    nik_bersih = nik.strip() if nik and nik.strip() else None
-
-    pasien_baru = Pasien(
-        no_rm=no_rm_baru,
-        nama_lengkap=nama_lengkap.strip(),
-        nik=nik_bersih,
+    if format_json:
+        return JSONResponse({"detail": pesan}, status_code=422)
+    daftar_pasien = (await db.scalars(select(Pasien).order_by(Pasien.id.desc()))).all()
+    return templates.TemplateResponse(
+        request=request, name="pendaftaran.html",
+        context={"active_menu": "pendaftaran", "daftar_pasien": daftar_pasien, "error_msg": pesan,
+                 "nama_lengkap": nama, "nik": nik_bersih},
+        status_code=400,
     )
-    db.add(pasien_baru)
-
-    try:
-        await db.commit()
-        await db.refresh(pasien_baru)
-        return RedirectResponse(url=f"/?pasien_id={pasien_baru.id}", status_code=303)
-    except IntegrityError:
-        await db.rollback()
-        res = await db.execute(select(Pasien).order_by(Pasien.id.desc()))
-        daftar_pasien = res.scalars().all()
-        return templates.TemplateResponse(
-            request=request,
-            name="pendaftaran.html",
-            context={
-                "active_menu": "pendaftaran",
-                "daftar_pasien": daftar_pasien,
-                "error_msg": f"NIK {nik_bersih} sudah terdaftar pada pasien lain.",
-            },
-            status_code=400,
-        )
 
 
 @app.get("/igd", response_class=HTMLResponse)
-async def modul_igd(request: Request):
+async def modul_igd(request: Request, user: User = Depends(STAF)):
     return templates.TemplateResponse(
         request=request,
         name="modul_placeholder.html",
@@ -173,7 +107,7 @@ async def modul_igd(request: Request):
 
 
 @app.get("/rawat-inap", response_class=HTMLResponse)
-async def modul_rawat_inap(request: Request):
+async def modul_rawat_inap(request: Request, user: User = Depends(STAF)):
     return templates.TemplateResponse(
         request=request,
         name="modul_placeholder.html",
@@ -186,7 +120,7 @@ async def modul_rawat_inap(request: Request):
 
 
 @app.get("/farmasi", response_class=HTMLResponse)
-async def modul_farmasi(request: Request):
+async def modul_farmasi(request: Request, user: User = Depends(STAF)):
     return templates.TemplateResponse(
         request=request,
         name="modul_placeholder.html",

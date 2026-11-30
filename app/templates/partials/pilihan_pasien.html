@@ -1,0 +1,17 @@
+{% if q %}
+  {% if hasil %}
+  <ul class="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200">
+    {% for pasien in hasil %}
+    <li>
+      <button type="button" data-pilih-rm="{{ pasien.no_rm }}" data-pilih-nama="{{ pasien.nama_lengkap }}"
+        class="block w-full px-3 py-2.5 text-start text-sm hover:bg-teal-50">
+        <span class="block font-semibold">{{ pasien.nama_lengkap }}</span>
+        <span class="text-xs text-slate-600">{{ pasien.no_rm }}</span>
+      </button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-sm text-slate-600">Pasien tidak ditemukan.</p>
+  {% endif %}
+{% endif %}

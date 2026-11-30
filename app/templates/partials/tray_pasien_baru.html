@@ -1,0 +1,20 @@
+<dialog id="tray-pasien-baru" class="patient-tray" aria-labelledby="judul-pasien-baru">
+  <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+    <h2 id="judul-pasien-baru" class="text-lg font-semibold">Pasien baru</h2>
+    <button type="button" id="tutup-pasien-baru" aria-label="Tutup pendaftaran pasien" class="workspace-button text-xl">×</button>
+  </div>
+
+  <form method="post" action="/pendaftaran" id="form-pasien-tray" class="space-y-4 p-5">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <label class="grid gap-1 text-sm font-medium">
+      Nama lengkap
+      <input name="nama_lengkap" required maxlength="150" autofocus class="w-full rounded-lg border border-slate-300 p-2">
+    </label>
+    <label class="grid gap-1 text-sm font-medium">
+      NIK (opsional)
+      <input name="nik" inputmode="numeric" maxlength="16" pattern="[0-9]{16}" class="w-full rounded-lg border border-slate-300 p-2">
+    </label>
+    <p id="galat-pasien-baru" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
+    <button type="submit" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">Simpan pasien</button>
+  </form>
+</dialog>

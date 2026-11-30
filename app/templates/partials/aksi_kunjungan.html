@@ -1,0 +1,21 @@
+{% macro aksi_kunjungan(kunjungan, boleh_daftar, boleh_periksa, ada_cppt, kembali_ke_pasien=false) %}
+{% if boleh_periksa and kunjungan.status == 'terdaftar' %}
+  {{ formulir(kunjungan, 'mulai-periksa', 'Mulai pemeriksaan', kembali_ke_pasien) }}
+{% endif %}
+{% if boleh_daftar and kunjungan.status == 'terdaftar' %}
+  {{ formulir(kunjungan, 'batal', 'Batalkan kunjungan', kembali_ke_pasien) }}
+{% elif boleh_periksa and kunjungan.status == 'diperiksa' and ada_cppt %}
+  {{ formulir(kunjungan, 'selesai', 'Selesaikan kunjungan', kembali_ke_pasien) }}
+{% endif %}
+{% endmacro %}
+
+{% macro formulir(kunjungan, aksi, label, kembali_ke_pasien, inline=false) %}
+{% set url = '/rawat-jalan/' ~ kunjungan.id ~ '/' ~ aksi %}
+<form method="post" action="{{ url }}"{% if kembali_ke_pasien %} data-aksi-tahap{% endif %}
+  {% if inline %}data-aksi-antrean hx-post="{{ url }}" hx-target="#tabel-antrean"
+  hx-swap="none" hx-disabled-elt="find button" hx-sync="this:drop"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+  {% if kembali_ke_pasien and aksi != 'mulai-periksa' %}<input type="hidden" name="kembali" value="pasien">{% endif %}
+  <button class="{{ 'text-red-700' if aksi == 'batal' else 'text-teal-800' }}{{ ' rounded-lg border border-slate-300 px-3 py-2 font-semibold hover:bg-slate-50' if kembali_ke_pasien else '' }}">{{ label }}</button>
+</form>
+{% endmacro %}

@@ -1,14 +1,26 @@
+from sqlalchemy import event
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 
 class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./simrs.db"
+    # Signs the session cookie. MUST be overridden in .env for any real deployment.
+    secret_key: str = "dev-only-change-me"
+    cookie_https_only: bool = False   # set True behind HTTPS
     model_config = SettingsConfigDict(env_file=".env")
 
 settings = Settings()
 
 engine = create_async_engine(settings.database_url, echo=False)
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine.sync_engine, "connect")
+    def _enable_sqlite_foreign_keys(connection, _):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,

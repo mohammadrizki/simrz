@@ -1,0 +1,75 @@
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% macro ukuran(nilai) %}{{ nilai if nilai is not none else '–' }}{% endmacro %}
+
+{% macro jejak_koreksi(catatan, tampilkan_riwayat, tautan_koreksi, bagian) %}
+{% if tampilkan_riwayat %}
+  {% if catatan.digantikan_at %}
+  <span class="block text-xs font-semibold text-amber-800">Digantikan · #{{ catatan.id }}</span>
+  {% elif tautan_koreksi %}
+  <a href="{{ tautan_koreksi }}{{ catatan.id }}#{{ bagian }}" class="block text-xs font-semibold text-teal-800 hover:underline">Koreksi<span class="sr-only"> catatan {{ catatan.id }}</span></a>
+  {% endif %}
+  {% if catatan.mengoreksi_id %}
+  <span class="block max-w-xs whitespace-normal break-words text-xs font-normal text-slate-600">#{{ catatan.id }} mengganti #{{ catatan.mengoreksi_id }} · {{ catatan.alasan_koreksi }}</span>
+  {% endif %}
+{% endif %}
+{% endmacro %}
+
+{% macro tabel_vital(rows, tampilkan_kunjungan=false, tampilkan_riwayat=false, tautan_koreksi=none) %}
+  <div class="overflow-x-auto border-t border-slate-200">
+    <table aria-labelledby="judul-vital" class="w-full whitespace-nowrap text-left text-sm">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr>
+          <th scope="col" class="px-4 py-2.5">Waktu dan pencatat</th>
+          <th scope="col" class="px-4 py-2.5">Tekanan darah (mmHg)</th>
+          <th scope="col" class="px-4 py-2.5">Nadi (kali/menit)</th>
+          <th scope="col" class="px-4 py-2.5">Respirasi (kali/menit)</th>
+          <th scope="col" class="px-4 py-2.5">Suhu (°C)</th>
+          <th scope="col" class="px-4 py-2.5">SpO₂ (%)</th>
+          <th scope="col" class="px-4 py-2.5">Berat (kg)</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for baris in rows %}
+        {% set catatan, nama = baris[:2] %}
+        <tr>
+          <th scope="row" class="px-4 py-3 font-medium">{{ waktu_kunjungan(catatan.dicatat_at) }}<span class="block text-xs font-normal text-slate-600">{{ nama }}</span>{% if tampilkan_kunjungan %}<span class="block text-xs font-normal text-slate-600">{{ baris[2].poli or 'Kunjungan' }} · {{ waktu_kunjungan(baris[2].masuk_at) }}</span>{% endif %}
+            {{ jejak_koreksi(catatan, tampilkan_riwayat, tautan_koreksi, 'tanda-vital') }}
+          </th>
+          <td class="px-4 py-3">{{ catatan.sistolik ~ '/' ~ catatan.diastolik if catatan.sistolik is not none else '–' }}</td>
+          <td class="px-4 py-3">{{ ukuran(catatan.nadi) }}</td>
+          <td class="px-4 py-3">{{ ukuran(catatan.respirasi) }}</td>
+          <td class="px-4 py-3">{{ ukuran(catatan.suhu) }}</td>
+          <td class="px-4 py-3">{{ ukuran(catatan.saturasi) }}</td>
+          <td class="px-4 py-3">{{ ukuran(catatan.berat) }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="px-4 py-3 text-slate-600">Belum ada pengukuran.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endmacro %}
+
+{% macro tabel_diagnosis(rows, tampilkan_kunjungan=false, tampilkan_riwayat=false, tautan_koreksi=none) %}
+  <div class="overflow-x-auto border-t border-slate-200">
+    <table aria-labelledby="judul-diagnosis" class="w-full text-left text-sm">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr><th scope="col" class="px-4 py-2.5">Diagnosis</th><th scope="col" class="px-4 py-2.5">Jenis</th><th scope="col" class="hidden px-4 py-2.5 sm:table-cell">Waktu dan pencatat</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for baris in rows %}
+        {% set catatan, nama = baris[:2] %}
+        <tr>
+          <th scope="row" class="px-4 py-3 font-medium">{{ catatan.keterangan }}<span class="block text-xs font-normal text-slate-600">ICD-{{ catatan.versi_icd }} · {{ catatan.kode_icd }}</span>{% if tampilkan_kunjungan %}<span class="block text-xs font-normal text-slate-600">{{ baris[2].poli or 'Kunjungan' }} · {{ waktu_kunjungan(baris[2].masuk_at) }}</span>{% endif %}
+            {{ jejak_koreksi(catatan, tampilkan_riwayat, tautan_koreksi, 'diagnosis') }}
+          </th>
+          <td class="px-4 py-3">{{ 'Utama' if catatan.utama else 'Tambahan' }}</td>
+          <td class="hidden px-4 py-3 sm:table-cell">{{ waktu_kunjungan(catatan.dicatat_at) }}<span class="block text-xs text-slate-600">{{ nama }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="px-4 py-3 text-slate-600">Belum ada diagnosis.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endmacro %}

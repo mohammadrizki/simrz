@@ -1,10 +1,176 @@
 # SIMRZ design notes
 
-Proposed next steps, in priority order. Code blocks are sketches, not drop-in code.
+Current design and proposed next steps, in priority order. Code blocks illustrate the design.
 
-## 1. Authentication, roles, audit (do first)
+## Arsitektur modular monolith dan profil faskes
 
-**Why:** `/simpan-soap` hardcodes the doctor name and every route is public.
+SIMRZ menggunakan satu aplikasi FastAPI, satu skema SQLAlchemy, satu riwayat Alembic, dan satu paket rilis. Modul berbagi transaksi database melalui layanan aplikasi. Pada tahap awal, satu instalasi melayani satu organisasi dengan beberapa lokasi dan unit layanan. Klinik independen memakai instalasi sendiri. Multi-organisasi dalam satu instalasi memerlukan desain isolasi data tersendiri.
+
+Profil awal mencakup kelompok fasilitas yang dirujuk SATUSEHAT, termasuk praktik mandiri, Puskesmas, klinik, rumah sakit, apotek, laboratorium, balai, dan fasilitas lain. Unit transfusi darah (UTD) mendapat profil tersendiri karena alurnya berpusat pada donor dan kantong darah. Profil berikut adalah konfigurasi produk yang diusulkan. [Cakupan fasyankes SATUSEHAT](https://satusehat.kemkes.go.id/faq/platform/50c0fb80-1c3b-4bd2-bff1-119b51b96afe/siapa-yang-harus-terintegrasi-dengan-satusehat-platform) · [Registrasi institusi SATUSEHAT](https://satusehat.kemkes.go.id/platform/docs/id/registration-guide/regis-institution/)
+
+### Kepemilikan modul
+
+| Modul | Data dan proses yang dimiliki |
+|---|---|
+| Fasilitas dan master | Organisasi, lokasi, unit, layanan, tenaga kesehatan, penempatan tenaga, penjamin, dan pemetaan kode eksternal. |
+| Identitas dan akses | Akun, peran, cakupan lokasi atau unit, sesi, dan audit akses. |
+| Pasien dan partisipan | Identitas orang, nomor rekam medis, identitas eksternal, dan kontak. Modul layanan menyimpan data khusus peran, seperti kelayakan donor. |
+| Kunjungan dan rujukan | Jadwal, registrasi, antrean, episode pelayanan, status kunjungan, rujukan, dan transfer antarunit. Rawat jalan yang ada menjadi alur pertama modul ini. |
+| Rekam klinis | CPPT, tanda vital, diagnosis, prosedur, dan koreksi catatan. Memakai referensi kunjungan dan menyajikan riwayat lintas kunjungan sesuai izin. |
+| Layanan klinis khusus | IGD memiliki triase dan disposisi. Rawat inap memiliki admisi dan penempatan tempat tidur. Gigi memiliki odontogram. Persalinan, operasi, dan rehabilitasi ditambahkan sebagai alur dengan data dan transisi sendiri. |
+| Diagnostik | Permintaan internal maupun eksternal, spesimen dan hasil laboratorium, pemeriksaan dan laporan radiologi, serta referensi citra. Laboratorium dan radiologi memiliki alur verifikasi masing-masing. |
+| Farmasi dan persediaan | Resep dari SIMRZ maupun dari luar, telaah dan penyerahan obat, jurnal stok per lokasi, batch, kedaluwarsa, dan retur. |
+| Kesehatan masyarakat | Kegiatan berbasis wilayah dan sasaran, layanan lapangan, surveilans, serta agregasi kegiatan. Interaksi individual dapat ditautkan ke pasien dan kunjungan bila tersedia. |
+| Transfusi darah | Donor, pengambilan, pengujian, pengolahan komponen, pelacakan kantong, dan distribusi. Cantumkan tautan ke penerima saat pelayanan transfusi tersedia. |
+| Pembayaran dan klaim | Tarif, tagihan, pembayaran, dan klaim. Status pembayaran berdiri sendiri dari status pelayanan. |
+| Pelaporan dan integrasi | Rekap operasional, adaptor SATUSEHAT/BPJS, pemetaan payload, dan antrean pengiriman yang dapat diulang. |
+| Pendidikan klinis | Stase, penempatan, pasien yang ditugaskan, izin baca per bagian, karya latihan, versi, rubrik, dan umpan balik. |
+
+### Profil dan modul yang aktif
+
+Fondasi untuk setiap profil terdiri dari konfigurasi fasilitas, identitas dan akses, audit, serta identitas orang. Tabel ini menunjukkan paket awal di luar fondasi. Admin memilih layanan yang tersedia per lokasi atau unit setelah memilih profil.
+
+| Profil | Paket awal | Tambahan sesuai layanan |
+|---|---|---|
+| Praktik mandiri dokter atau nakes | Kunjungan sederhana dan rekam klinis | Penjadwalan, resep, tagihan, dan template profesi |
+| Praktik mandiri dokter gigi | Kunjungan, rekam klinis, dan odontogram | Rujukan diagnostik dan tagihan |
+| Klinik pratama atau utama | Antrean rawat jalan, rekam klinis, dan rujukan | Farmasi, diagnostik, pembayaran, persalinan, atau rawat inap |
+| Puskesmas | Rawat jalan, rekam klinis, rujukan, kesehatan masyarakat, dan pelaporan | Persalinan, rawat inap, farmasi, diagnostik, dan layanan lapangan per lokasi |
+| Rumah sakit umum atau khusus | Kunjungan, rekam klinis, serta alur IGD dan rawat inap sesuai layanan | Diagnostik, farmasi, klaim, operasi, rehabilitasi, dan layanan spesialis |
+| Apotek | Resep eksternal, penyerahan obat, dan persediaan | Pembayaran dan integrasi resep |
+| Laboratorium mandiri | Permintaan eksternal, spesimen, dan hasil tervalidasi | Pembayaran dan pengiriman hasil |
+| Balai atau fasilitas khusus | Paket sesuai layanan, misalnya diagnostik atau kunjungan rehabilitasi | Pilihan yang sama dari katalog modul |
+| UTD | Donor, pengujian, komponen, dan distribusi | Integrasi permintaan darah dengan fasilitas penerima |
+
+Pendidikan klinis dapat ditambahkan pada fasilitas yang menjadi wahana pendidikan. Apotek dan laboratorium mandiri dapat menerima resep atau permintaan dari luar tanpa membuat kunjungan poli. Kegiatan kesehatan masyarakat dapat dicatat sebelum data peserta tersedia.
+
+### Aturan komposisi dan transaksi
+
+- Simpan tipe fasilitas dan modul aktif sebagai konfigurasi. Penyediaan profil mengisi nilai awal, sedangkan fasilitas menyimpan aktivasi per lokasi dan unit. Menu memakai konfigurasi yang sama dengan pemeriksaan izin di server. Mengaktifkan modul memerlukan dependensinya. Menonaktifkan modul menghentikan transaksi baru sambil mempertahankan akses riwayat untuk petugas berwenang.
+- Setiap modul memiliki tabel dan layanan tulis sendiri. Modul lain memanggil layanan tersebut melalui kontrak aplikasi dan menyimpan referensi ID. Gunakan satu transaksi untuk perubahan yang harus berhasil bersama, seperti penyimpanan SOAP, transisi kunjungan dan audit. Router memanggil layanan. Pelaporan mengambil data dari kueri baca.
+- Pengiriman ke sistem eksternal memakai tabel antrean pengiriman. Simpan tugas pengiriman bersama transaksi lokal, lalu jalankan di luar transaksi pelayanan dengan kunci idempotensi dan riwayat percobaan.
+- Pemeriksaan akses memakai peran dan cakupan lokasi atau unit. Akses mahasiswa tetap memerlukan penugasan aktif dan izin pembimbing per bagian. Modul pendidikan membaca rekam klinis lewat layanan baca yang memeriksa izin tersebut dan menulis karya hanya ke penyimpanannya sendiri.
+- Siapkan struktur paket per domain ketika kode dipindahkan, dengan router, layanan, model, dan kueri baca yang dikelompokkan jika diperlukan. Selama migrasi struktur, pertahankan URL, ID, dan tabel yang sudah dipakai. Rakit router di `app/main.py` dan pertahankan satu jalur migrasi.
+
+### Fondasi fasilitas yang berjalan
+
+Migrasi `d8ba6d6ce712` menyiapkan satu organisasi, Lokasi Utama, Poli Umum, dan penjamin Umum. Admin dapat mengubah nama organisasi dan menambah lokasi, unit rawat jalan, serta penjamin melalui **Master Fasilitas**. Kode lokasi dan penjamin unik per instalasi. Kode unit unik di lokasi masing-masing.
+
+Kunjungan baru menggunakan unit dan penjamin dari master. Lokasi mengikuti unit, dan database menolak pasangan unit dan lokasi yang berbeda. Kunjungan lama dikaitkan ke Lokasi Utama dengan teks poli dan penjamin asli. Referensi unit dan penjamin untuk riwayat itu belum dipetakan. Lokasi pada antrean berfungsi sebagai filter. Cakupan akses petugas per lokasi atau unit dan aktivasi profil masih direncanakan.
+
+### Progres implementasi
+
+| Tahap | Hasil |
+|---|---|
+| Rekam klinis dan pendidikan | SOAP per kunjungan. Penugasan pasien, izin baca per bagian, dan penyimpanan karya mahasiswa berjalan. Editor karya dan layar penilaian masih direncanakan. |
+| Rawat jalan dan master fasilitas | Loket mendaftarkan kunjungan memakai unit serta penjamin. Antrean dapat difilter per lokasi. Kunjungan historis tetap mempertahankan label yang tersimpan. |
+| Penempatan dokter dan DPJP | Migrasi `5fbd7ac8c219` menambah penempatan dokter per unit. Admin dapat menempatkan, menonaktifkan, atau mengaktifkan kembali penempatan. Loket dapat memilih DPJP aktif di unit kunjungan. Pilihan ini opsional agar fasilitas dapat mendaftarkan pasien sebelum DPJP diketahui. DPJP tampil di antrean dan CPPT, termasuk setelah penempatannya dinonaktifkan. |
+
+SIMRZ memakai akun `doctor` dan `teacher` aktif sebagai sumber daftar dokter saat ini. Peran `doctor` dapat menjalankan alur klinis. Akses fitur pembimbing tetap mengikuti peran akademik yang sudah ada. Penempatan menentukan kelayakan dipilih sebagai DPJP. Cakupan otorisasi terhadap antrean dan CPPT masih mengikuti peran yang berlaku. Setelah registrasi, loket dan admin dapat menetapkan atau mengganti DPJP pada kunjungan aktif dari ringkasan pasien. Perubahan dicatat di audit kunjungan. Pilihan dokter mengikuti unit kunjungan dan formulir lama ditolak jika DPJP sudah berubah.
+
+### Layout antarmuka
+
+Workspace SIMRZ mengikuti pola tema admin mLITE branch `hepatika-tailwind` dari checkout lokal `43b054be`. Bar atas menampilkan pintasan dan menu akun. Modul dikelompokkan di sidebar desktop yang dapat dilipat atau dibuka lewat dialog di ponsel. Pencarian dan aksi kontekstual berada di area kerja. Halaman masuk memakai dua panel di desktop dan satu kartu di ponsel.
+
+### Ruang kerja berpusat pada pasien
+
+Pencarian, daftar pasien dan antrean membuka `/pasien/{id}`. Jika dibuka dari antrean, workspace memilih kunjungan dari baris tersebut. Ringkasan menampilkan identitas dan konteks kunjungan. Jika ada beberapa kunjungan aktif dan belum ada yang dipilih, petugas memilih dari tabel. Tabel menampilkan tanggal, unit/lokasi, DPJP, status dan tindakan. Di ponsel, unit/lokasi dan DPJP dapat dilihat setelah kunjungan dibuka.
+
+Loket melihat data administrasi kunjungan dan dapat membuka formulir pendaftaran dengan nomor RM yang sudah terisi. Staf klinis dapat membaca CPPT per kunjungan dan menulis pada kunjungan aktif. Catatan dibuka dari tabel CPPT. Mahasiswa tetap memakai ruang kerja pendidikan dan akses baca sesuai izin pembimbing. Cakupan otorisasi lokasi dan unit merupakan tahap lanjutan. Tahap ini memakai skema kunjungan dan SOAP yang ada.
+
+### Alur kunjungan berbasis status
+
+Pasien menjadi pusat riwayat dan tindakan. Kunjungan menjadi satuan alur operasional. Petugas yang membuka pasien dari antrean langsung melihat tahap kunjungan, lokasi pelayanan terakhir yang dikonfirmasi, dan tindakan yang dapat dilakukan menurut perannya. Tabel antrean dan ruang kerja pasien membaca status dari sumber yang sama.
+
+Alur utama rawat jalan yang diusulkan dimulai dari registrasi, persiapan atau triase jika diaktifkan, pemeriksaan, lalu penyelesaian. Profil fasilitas menentukan tahap dan syarat perpindahannya. Rawat jalan sederhana dapat melewati triase. IGD dapat memakai jalur triase sendiri. Ketika petugas mengambil atau menyerahkan pelayanan secara fisik, SIMRZ mencatat lokasi dan waktu sesuai tindakan itu. Perubahan status administratif sendiri hanya mengubah tujuan antrean.
+
+Permintaan laboratorium, radiologi, farmasi, dan pembayaran memiliki status pekerjaan masing-masing yang terkait dengan kunjungan yang sama. Contohnya, menandatangani permintaan lab memasukkan pekerjaan ke antrean laboratorium dan menampilkan statusnya di ruang kerja pasien. Jika hasilnya menjadi prasyarat penyelesaian, tindakan penyelesaian menunjukkan alasan masih tertahan. Pemeriksaan yang bisa berjalan bersamaan tetap memiliki antrean masing-masing. Hasil diterima kembali pada kunjungan yang sama dan pemenuhan syarat membuka tindakan lanjutan sesuai peran.
+
+Di modular monolith FastAPI, layanan transisi akan memeriksa status asal, peran, cakupan unit dan syarat layanan pada server. Transisi, catatan audit, dan penempatan pekerjaan lokal disimpan dalam transaksi yang sama. Pengiriman eksternal dapat memakai antrean pengiriman yang sudah direncanakan, dengan pengulangan aman. HL7/FHIR dapat membawa data dan status yang relevan melalui adaptor. Keputusan klinis seperti penetapan prioritas triase berasal dari petugas berwenang atau protokol fasilitas yang telah ditetapkan.
+
+Dasbor operasional dirancang sebagai tabel per tahap dan unit, dengan jumlah kunjungan, waktu sejak masuk tahap, serta alasan tertahan. Setiap baris yang dapat diakses membuka kunjungan terkait. Tabel Antrean Pasien saat ini diperbarui setiap 30 detik dengan HTMX ketika halaman aktif dan tabel sedang tidak digunakan. Akses lintas unit mengikuti cakupan petugas.
+
+**Implementasi awal.** Antrean Pasien merangkum jumlah pasien per tahap, durasi tahap, dan langkah berikutnya. Ringkasan kunjungan di ruang kerja pasien menampilkan langkah sesuai tahap dan peran. Loket atau admin dapat membatalkan kunjungan yang terdaftar, staf klinis dapat memulai pemeriksaan secara eksplisit, dan penyelesaian tersedia setelah CPPT pertama dicatat. Penyimpanan CPPT langsung pada kunjungan terdaftar tetap memulai tahap diperiksa. Aksi di ruang kerja pasien memakai transisi yang sama dengan antrean. Tabel Perjalanan Kunjungan merangkum registrasi, waktu petugas memulai pemeriksaan, CPPT pertama, dan penyelesaian atau pembatalan. Umur tahap pemeriksaan memakai waktu mulai yang tercatat di audit atau waktu CPPT pertama jika tahap dimulai melalui penyimpanan CPPT. Untuk kunjungan historis, waktu yang tidak dicatat tetap kosong. Modul lanjutan dapat menambah log transisi tersendiri saat triase, perpindahan fisik, dan pekerjaan penunjang tersedia.
+
+#### Prototipe tabel conveyor
+
+Satu baris mewakili satu kunjungan aktif. Tujuh kolom desktop adalah Pasien, Stasiun saat ini, Progres pelayanan, Waktu, Penanggung jawab, Hambatan, dan Aksi berikutnya. Kolom pasien dan header dikunci dalam area gulir. Di layar kecil, Pasien, Stasiun, Waktu, dan Aksi tetap terlihat. **Buka detail** memuat konteks administratif, serta progres dan hambatan yang tidak muat di tabel kecil.
+
+Prototipe menunjukkan tahap registrasi, pemeriksaan, dan penyelesaian. Waktu di tahap dan total durasi ditampilkan terpisah. Hambatan aktual saat ini adalah CPPT belum tersimpan sebelum penyelesaian. Loket mengetik nomor RM atau nama pada formulir. Kandidat dari seluruh master pasien dimuat lewat AJAX dan muncul di panel kanan sambil mempertahankan fokus pada field. Panel pendaftaran pasien baru dibuka melalui tombol tersendiri. Setelah disimpan, nomor RM terisi di formulir kunjungan dan pilihan unit serta penjamin tetap tersedia. Pendaftaran kunjungan memperbarui tabel tanpa berpindah halaman dan menyediakan tautan ke kunjungan yang baru dibuat. Percobaan ulang dengan ID permintaan yang sama mengembalikan kunjungan yang sudah tersimpan. Aksi utama mengikuti peran dan kesiapan kunjungan. Mulai, selesai, dan batal dari tabel melakukan transisi tanpa berpindah halaman, lalu memperbarui baris dan jumlah pasien per tahap. Triase, SLA per stasiun, dan progres penunjang dapat ditambah setelah datanya tersedia. Pembaruan berkala mempertahankan baris detail yang terbuka serta posisi gulir tabel.
+
+### Pemeriksaan terstruktur per kunjungan
+
+Migrasi `c6415ffc0cb5` menambah tabel `tanda_vital` dan `diagnosis`. Staf klinis mencatat pengukuran yang tersedia, termasuk tekanan darah, nadi, respirasi, suhu, SpO₂, dan berat. Dokter, dosen klinis, dan admin dapat mencatat diagnosis melalui input kode dan keterangan manual dengan versi ICD-10 atau ICD-11. Satu kunjungan memiliki paling banyak satu diagnosis utama.
+
+Ruang kerja pasien menampilkan data dalam tabel pada kunjungan yang dipilih. Catatan menyimpan waktu dan pencatat serta masuk ke audit. Penyimpanan dibatasi pada kunjungan aktif. Kunjungan selesai tetap dapat dibaca oleh staf klinis. Peralihan status dan penyelesaian kunjungan tetap mengikuti alur CPPT. Pembimbing dapat membuka akses baca mahasiswa untuk kedua tabel secara terpisah. Di editor CPPT, tombol **Tanda vital terakhir** menyalin pengukuran yang berlaku untuk kunjungan tersebut ke bagian Objektif. Nilai yang kosong tidak disertakan. Templat SOAP, pemeriksaan fisik, dan edukasi pulang menambah isi setelah teks yang sudah ada. Pencarian katalog ICD menjadi pekerjaan lanjutan.
+
+### Koreksi catatan pemeriksaan
+
+Migrasi `bb6d1014d182` menambah riwayat koreksi tanda vital dan diagnosis. Petugas berwenang memilih **Koreksi** dari tabel kunjungan aktif. Formulir mengisi nilai yang berlaku dan meminta alasan. SIMRZ mempertahankan nilai lama, menandainya sebagai sudah diganti, dan menyimpan versi pengganti beserta pencatat, waktu, dan alasan. Penyimpanan versi pengganti dan audit berada dalam satu transaksi. Mahasiswa dengan izin baca melihat versi yang berlaku.
+
+Diagnosis utama dibatasi pada satu versi berlaku per kunjungan. Koreksi lintas kunjungan dan penggantian ulang versi yang sama ditolak. Kunjungan yang selesai tetap baca-saja. Migrasi menolak downgrade setelah koreksi tersimpan agar versi klinis dan alasannya tetap terjaga.
+
+### Proyeksi pengembangan
+
+| Urutan | Cakupan | Kriteria selesai |
+|---|---|---|
+| 1. Cakupan akses dan penugasan | Tetapkan penempatan petugas per unit dan per lokasi. Terapkan pemeriksaan cakupan pada antrean, akses langsung ke CPPT, pencarian, dan mutasi kunjungan. | Tes akses lintas unit mencakup halaman dan POST langsung. Data historis tetap dapat dibaca oleh petugas berwenang. |
+| 2. Rawat jalan terstruktur | Lanjutkan tabel tanda vital dan diagnosis yang sudah tersedia dengan katalog ICD dan alur amendemen setelah kunjungan selesai. | Data terikat pada kunjungan pasien yang benar. Akses mahasiswa tetap dibatasi penugasan aktif dan izin pembimbing. |
+| 3. Profil fasilitas pertama | Aktifkan paket praktik mandiri dan klinik lewat konfigurasi organisasi serta pengaturan per lokasi. UI karya mahasiswa dan penilaian pembimbing bisa dikembangkan paralel. | Instalasi satu lokasi dapat dipakai dengan konfigurasi minimal. Instalasi klinik dua lokasi lolos uji pemisahan akses dan migrasi. |
+| 4. Penunjang dan perluasan | Bangun farmasi serta laboratorium dengan permintaan internal dan eksternal. Lanjutkan kesehatan masyarakat, IGD, rawat inap, radiologi, transfusi, pembayaran, serta klaim menurut kebutuhan fasilitas. | Profil apotek dan laboratorium dapat diuji mandiri. Setiap profil baru melewati uji instalasi, upgrade, batas akses, dan integrasi yang relevan. |
+
+## 0. Academic workflow (teaching hospital)
+
+SIMRZ is used in an academic hospital: students (koas / residents) practise completing an electronic medical record, and teachers grade the work and give feedback.
+
+**Core rule: students never write into the real medical record.** The real chart (`catatan_soap`) belongs to the treating doctors. A student writes their *own version* of the record in a separate table (`karya_mahasiswa`). It is a practice copy: it never appears in the patient's real chart and nothing a student does can interrupt the doctor-patient record.
+
+**Implemented** (`app/models/academic.py`, `auth.py`, `audit.py`, `app/services/workflow.py`, migration `a6de298e818f`, `tests/test_workflow.py`):
+
+```
+draft --submit--> submitted --grade--------> graded (final)
+                      |
+                      +--request_revision--> revision_requested --submit--> submitted
+```
+
+- **Roles:** admin, registrar, student, teacher, doctor, nurse, pharmacist.
+- **Placement (`Penempatan`):** a student is assigned to a rotation (`Stase`) under one supervising teacher for a period.
+- **Patient access (`PenugasanPasien`):** a student can open and work on a patient only if the patient is assigned to one of their *active* placements. The supervising teacher (or an admin) assigns patients, with start and optional end dates. Assignments lapse when the date range or the placement ends.
+- **Audit (`AuditLog`):** every patient view, creation, submission, grade and revision request is logged, and so are denied attempts (committed immediately so they survive the rollback of the failed request).
+- **Snapshots (`KaryaVersi`):** every submission stores an immutable copy. Grades and comments point to a version, so editing after a revision request never changes what was graded.
+- **Rubrics:** weighted criteria per work type (SOAP, anamnesis, case report, reflection). The grade is normalised to 0-100 and every criterion must be scored.
+- **Feedback:** per-criterion comments, an overall Tiptap feedback block, and inline comments anchored to a section (S/O/A/P) with an optional quoted passage. A revision request needs at least one comment.
+- Only the supervising teacher of the placement can review or grade; students see only their own work.
+
+**Real-chart access for students (supervisor-controlled, read-only).** A student sees nothing of the real chart by default. The supervising teacher switches individual parts of the chart on or off per student and per patient (`AksesBagian`, screen `/pembimbing/akses`):
+
+- Default deny: no row means no access. Revoking applies on the next page load, because access is checked on every read.
+- Access requires both an active assignment (patient linked to the student's active placement) and the switch for that section; when the assignment or placement ends, access ends even if the switch is still on.
+- Sections available to grant: doctors' notes (SOAP), vital signs, and diagnosis. Each section is checked independently on every request and the student workspace only displays granted sections. Lab, radiology, and prescriptions stay reserved. Existing SOAP grants carry over. Vital sign and diagnosis permissions start off until granted.
+- Only the student's own supervisor (or an admin) can change a switch; changes (`grant` / `revoke`), reads (`view`) and refusals (`denied`) are all audit-logged.
+- The student view (`/mahasiswa/pasien/{id}/chart`) is read-only and clearly labelled; students have no route that writes to the real chart.
+
+**Not built yet (next):**
+
+1. Student practice-record UI: Tiptap editor with S/O/A/P sections on the student's own copy, submit button, unresolved teacher comments.
+2. Teacher review UI: review queue and a split view (note on the left; rubric, inline comments, Grade / Request revision on the right).
+3. Admin screens for users, placements and rubrics (today: `python -m app.cli create-user`).
+4. Dashboards (progress per rotation, average grade).
+5. Ward-based assignment (needs visits/wards, see section 2).
+
+**Open decisions:**
+
+- **Comparison view.** Optionally let the teacher view the student's record next to the real one during grading.
+- **Grading scale and passing mark** per institution; multiple graders per work (e.g. second examiner) are not modelled.
+- **Anonymised export** of graded work for portfolios and accreditation (patient name and NIK removed).
+
+## 1. Authentication, roles, audit (implemented; hardening notes)
+
+**Implemented:** session login (argon2id hashing, signed HttpOnly SameSite=Lax cookie, 8 h), role checks on every route, CSRF tokens on all POSTs, login throttling (5 failures per username+IP per 5 min), audit log. The doctor name on real notes now comes from the logged-in user. Students are excluded from the real EMR, registration and module pages.
+
+**Still to do:** password change/reset, forced change of initial passwords, an in-process throttle only works for one worker (move to Redis/DB when scaling), session revocation on password change, `Secure` cookies and HSTS behind HTTPS (`COOKIE_HTTPS_ONLY=true`), and DB-level append-only rules for `audit_log`.
+
+**Original rationale:** `/simpan-soap` hardcoded the doctor name and every route was public.
 
 ### Models
 
@@ -26,7 +192,7 @@ class User(Base):
     str_number: Mapped[str | None] = mapped_column(String(30))  # STR (practice registration), doctors/nurses
     is_active: Mapped[bool] = mapped_column(default=True)
 
-class AuditLog(Base):
+class AuditLog(Base):   # implemented in app/models/audit.py
     __tablename__ = "audit_log"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
@@ -45,49 +211,33 @@ class AuditLog(Base):
 - Make audit rows append-only (no update/delete routes; revoke UPDATE/DELETE on PostgreSQL).
 - Rate-limit `/login`.
 
-## 2. Encounter (kunjungan) model
+## 2. Alur kunjungan dan pemetaan mLite
 
-**Why:** notes currently hang directly off the patient. A hospital record is organised by visit, and diagnoses, prescriptions, and billing all attach to a visit.
+mLite memakai kerangka PHP modular dan skema MySQL/MariaDB. Analisis ini memakai checkout lokal `43b054be` beserta perubahan kerja yang tersedia, dengan rujukan utama `mlite_db.sql`, `plugins/pasien`, `plugins/rawat_jalan/Admin.php` dan `plugins/dokter_ralan/Admin.php`. Alur rumah sakit diterapkan di FastAPI dengan model, migrasi, dan antarmuka SIMRZ.
 
-```
-Pasien 1 ── * Kunjungan 1 ── * CatatanSOAP
-                     │
-                     ├── * Diagnosis   (ICD-10 / ICD-11 code, primary flag)
-                     ├── * Resep       (e-prescription -> Farmasi)
-                     └── * TandaVital  (vitals: BP, HR, temp, SpO2, weight)
-```
+| Area | Rujukan mLite | Rencana dan status SIMRZ |
+|---|---|---|
+| Identitas dan master | `pasien.no_rkm_medis`, `poliklinik`, `dokter`, `penjab` | `Pasien.no_rm` tetap identitas lokal. Loket memilih unit dan penjamin berkode. Label disimpan bersama kunjungan untuk riwayat. Loket dapat memilih DPJP dari penempatan aktif di unit. |
+| Registrasi dan antrean | `reg_periksa.no_rawat` menghubungkan pasien, poli, dokter, penjamin, dan status. `no_reg` adalah nomor antrean terpisah. `booking_registrasi` menyimpan pemesanan sebelum kunjungan aktual. | `Kunjungan` menghubungkan pasien dan konteks rawat jalan. Loket mendaftarkan pasien lewat nomor RM, lalu staf klinis membuka CPPT dari antrean. Nomor kunjungan dihasilkan secara independen. Nomor antrean per poli, pemesanan, rujukan internal, dan penjadwalan masih dalam rencana. |
+| Pemeriksaan dan diagnosis | `pemeriksaan_ralan` menyimpan temuan, ukuran vital, penilaian, dan instruksi per `no_rawat`. `diagnosa_pasien` menyimpan diagnosis dan prioritasnya. | `CatatanSOAP` wajib terkait ke kunjungan pasien yang sama dan tetap memakai Tiptap. Selanjutnya tambahkan `TandaVital` dan `Diagnosis` terstruktur dengan kode, versi ICD, dan penanda diagnosis utama. |
+| Penunjang | Plugin `laboratorium`, `radiologi`, `mini_pacs`, dan `orthanc` menangani permintaan, pemeriksaan, serta hasil. | Kaitkan permintaan dan hasil dengan kunjungan. Tambahkan data terstruktur, kemudian aktifkan bagian baca-saja di layar pembimbing per bagian yang sudah tersedia. |
+| Farmasi dan pembayaran | `resep_obat`, `apotek_ralan`, `farmasi`, `kasir_rawat_jalan`; `reg_periksa` mempunyai status pembayaran sendiri. | Tambahkan resep dan penyerahan obat yang merujuk kunjungan. Simpan status pembayaran di entitas tagihan agar perubahan pembayaran berdiri sendiri. |
+| IGD dan rawat inap | Plugin `igd`, `rawat_inap`, `dokter_igd`, dan `dokter_ranap`. | Kembangkan triase IGD dan perpindahan bangsal setelah fondasi kunjungan stabil. Dari situ, penugasan mahasiswa dapat diperluas ke pasien di bangsal. |
+| Integrasi eksternal | Plugin `jkn_mobile`, `vclaim`, `pcare` dan `satu_sehat`. | Tambahkan adaptor setelah kode master dan identitas eksternal disepakati. Lihat bagian 3. |
+| Pengajaran | Alur klinis mLite memberi konteks untuk kasus praktik. | Penempatan dan akses baca mahasiswa tetap berlandaskan penugasan pasien dan izin pembimbing. Penulisan, versi, rubrik, serta nilai tetap di alur akademik pada bagian 0. |
 
-```python
-class Kunjungan(Base):
-    __tablename__ = "kunjungan"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    no_kunjungan: Mapped[str] = mapped_column(String(20), unique=True)
-    pasien_id: Mapped[int] = mapped_column(ForeignKey("pasien.id"), index=True)
-    jenis: Mapped[str]            # rawat_jalan / igd / rawat_inap
-    poli: Mapped[str | None]
-    dokter_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
-    penjamin: Mapped[str]         # umum / bpjs / asuransi
-    status: Mapped[str]           # terdaftar / diperiksa / selesai / batal
-    masuk_at: Mapped[datetime]
-    keluar_at: Mapped[datetime | None]
+### Rawat jalan di FastAPI
 
-class Diagnosis(Base):
-    __tablename__ = "diagnosis"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    kunjungan_id: Mapped[int] = mapped_column(ForeignKey("kunjungan.id"), index=True)
-    kode_icd: Mapped[str] = mapped_column(String(15), index=True)
-    versi_icd: Mapped[str] = mapped_column(String(5), default="10")   # "10" or "11"
-    utama: Mapped[bool] = mapped_column(default=False)
-```
-
-Migration path: add `kunjungan_id` (nullable) to `catatan_soap`, backfill one visit per existing note, then make it non-null.
+- Loket dan admin dapat membuat kunjungan `terdaftar` di `/rawat-jalan` dan membatalkannya sebelum pemeriksaan. Staf klinis yang berwenang dapat membuka CPPT. Aksi mulai pemeriksaan atau penyimpanan SOAP pertama mengubah status menjadi `diperiksa`. Penyelesaian memerlukan SOAP tersimpan. Riwayat kunjungan selesai tetap bisa dibuka dari rekam pasien.
+- Status dan catatan berubah dalam satu transaksi. Aksi pembuatan, penyelesaian, pembatalan, pembacaan CPPT, dan penulisan SOAP masuk ke audit log. Sesi, peran, dan CSRF memakai mekanisme yang sudah ada.
+- Migrasi Alembic `7b21e180c4ab` membuat satu kunjungan historis berstatus selesai per SOAP lama. Waktu dan pasien berasal dari catatan asli. Poli, DPJP, dan penjamin tetap kosong karena data lama belum menyimpannya. `LEGACY-<id SOAP>` adalah penanda rekonstruksi riwayat SIMRZ.
+- Impor mLite adalah fase tersendiri. Pertahankan pemetaan eksplisit untuk `no_rkm_medis` dan `no_rawat`, rekonsiliasi master sebelum mengaitkan pemeriksaan, dan tentukan padanan untuk status di luar alur dasar seperti `Dirujuk` dan `Dirawat`. Status `Sudah` perlu verifikasi makna operasional sebelum dipetakan ke `diperiksa` atau `selesai`. Validasi pemetaan lewat data sintetis dan pertahankan kunci sumber agar impor dapat diulang tanpa duplikasi.
 
 ### Related fixes
 
 - **No-RM generation:** stop deriving it from `max(id)+1`. Use a counter table (or a PostgreSQL sequence) updated in the same transaction, so concurrent registrations can't collide. Keep the number independent from the row id.
 - **Patient fields:** date of birth, sex, address, phone, and emergency contact are missing; add them with registration. Age and sex drive most clinical decisions.
 - **Soft delete:** medical records should not be hard-deleted; use `is_voided` plus reason and actor.
-- **Validate SOAP input:** check the patient exists and catch invalid JSON (return 422, not 500).
 - **Structured SOAP:** consider four Tiptap fields (S, O, A, P) or a JSON schema with named sections, so Assessment can link to coded diagnoses.
 
 ## 3. Integrations (later)
@@ -98,7 +248,7 @@ Migration path: add `kunjungan_id` (nullable) to `catatan_soap`, backfill one vi
 
 ## 4. Engineering hygiene
 
-- Tests: pytest + httpx `AsyncClient` against an in-memory SQLite DB; start with registration duplicate-NIK and SOAP save/render.
+- Tests: workflow tests exist (`uv run pytest`); add httpx `AsyncClient` route tests next, starting with registration duplicate-NIK and SOAP save/render.
 - CI: GitHub Actions running ruff, pytest, and `npm run build`.
-- Alembic: configure `render_as_batch=True` for SQLite so migrations work on both engines.
+- Alembic: `render_as_batch=True` is enabled so migrations work on SQLite and PostgreSQL. Name every constraint explicitly.
 - Run `uv lock` after the Python version change so `uv.lock` matches `pyproject.toml`.

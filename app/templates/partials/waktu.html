@@ -1,0 +1,8 @@
+{% macro waktu_kunjungan(waktu) %}
+{% if waktu %}
+  {% set utc = waktu|sebagai_utc %}
+  <time datetime="{{ utc.isoformat() }}" data-waktu-kunjungan>{{ utc.strftime('%d/%m/%Y %H:%M') }} UTC</time>
+{% else %}
+  <span class="text-slate-600">Belum tercatat</span>
+{% endif %}
+{% endmacro %}

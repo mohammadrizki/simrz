@@ -1,0 +1,66 @@
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% set kunjungan, lokasi, dokter = terpilih %}
+<section id="cppt" aria-labelledby="judul-cppt" class="min-w-0 scroll-mt-20 space-y-4">
+  <div>
+    <h2 id="judul-cppt" class="text-lg font-semibold">CPPT kunjungan</h2>
+    <p class="text-sm text-slate-600">{{ pasien.nama_lengkap }} · {{ pasien.no_rm }} · {{ kunjungan.poli or lokasi }} · {{ waktu_kunjungan(kunjungan.masuk_at) }}</p>
+  </div>
+
+  {% if boleh_tulis %}
+  <form id="form-soap-utama" action="/simpan-soap" method="post" class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="pasien_id" value="{{ pasien.id }}">
+    <input type="hidden" name="kunjungan_id" value="{{ kunjungan.id }}">
+    <input type="hidden" name="soap_data" id="soap-json-input">
+
+    <div class="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+      <button type="button" data-cmd="bold" aria-label="Tebal" class="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-bold">B</button>
+      <button type="button" data-cmd="italic" aria-label="Miring" class="rounded-md border border-slate-300 bg-white px-2.5 py-1 italic">I</button>
+      <button type="button" data-cmd="bulletList" class="rounded-md border border-slate-300 bg-white px-2.5 py-1">Daftar</button>
+      <button type="button" data-snippet="soap_umum" class="rounded-md bg-teal-50 px-2.5 py-1 font-medium text-teal-800">SOAP lengkap</button>
+      {% if teks_vital_terakhir %}
+      <button type="button" data-tanda-vital="{{ teks_vital_terakhir }}"
+        data-dicatat-at="{{ (vital_terakhir.dicatat_at|sebagai_utc).isoformat() }}"
+        class="rounded-md bg-teal-50 px-2.5 py-1 font-medium text-teal-800">Tanda vital terakhir</button>
+      {% endif %}
+      <button type="button" data-snippet="pemeriksaan_fisik" class="rounded-md bg-teal-50 px-2.5 py-1 font-medium text-teal-800">Pemeriksaan fisik</button>
+      <button type="button" data-snippet="edukasi_pulang" class="rounded-md bg-teal-50 px-2.5 py-1 font-medium text-teal-800">Edukasi pulang</button>
+    </div>
+
+    <div id="tiptap-soap-editor" class="min-h-[420px] bg-white"></div>
+    <div class="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-3 py-2">
+      <button type="button" data-cmd="clear" class="rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">Bersihkan</button>
+      <button type="submit" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Simpan CPPT</button>
+    </div>
+  </form>
+  {% endif %}
+
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <h3 id="judul-catatan" class="border-b border-slate-200 px-4 py-3 font-semibold">Catatan kunjungan</h3>
+    <div class="overflow-x-auto">
+      <table aria-labelledby="judul-catatan" class="w-full text-left text-sm">
+        <thead class="bg-slate-50 text-slate-700">
+          <tr><th scope="col" class="px-3 py-2.5 sm:px-4">Waktu dan penulis</th><th scope="col" class="px-3 py-2.5 sm:px-4">Catatan</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for item in catatan %}
+          <tr>
+            <th scope="row" class="w-1/3 px-3 py-3 align-top font-medium sm:px-4">
+              {{ waktu_kunjungan(item.created_at) }}
+              <span class="block text-xs font-normal text-slate-600">{{ item.dokter_nama }}</span>
+            </th>
+            <td class="px-3 py-3 align-top sm:px-4">
+              <details>
+                <summary class="cursor-pointer font-semibold text-teal-800">Lihat catatan</summary>
+                <div class="prose prose-sm mt-2 max-w-none break-words">{{ item.konten_tiptap|tiptap_html }}</div>
+              </details>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="2" class="px-4 py-4 text-slate-600">Belum ada catatan untuk kunjungan ini.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

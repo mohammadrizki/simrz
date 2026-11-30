@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% from "partials/aksi_kunjungan.html" import aksi_kunjungan with context %}
+
+{% block title %}Pasien{% if pasien %} — {{ pasien.nama_lengkap }}{% endif %} · SIMRZ{% endblock %}
+
+{% macro status_kunjungan(status) %}
+<span class="inline-block whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium
+  {{ 'bg-teal-50 text-teal-800' if status in ('terdaftar', 'diperiksa') else 'bg-slate-100 text-slate-700' }}">
+  {{ status|capitalize }}
+</span>
+{% endmacro %}
+
+{% macro konteks(baris) %}
+{% set kunjungan, lokasi, dokter = baris %}
+<dl class="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+  <div><dt class="text-xs text-slate-600">Lokasi dan unit</dt><dd class="font-medium">{{ lokasi }} · {{ kunjungan.poli or 'Unit belum tercatat' }}</dd></div>
+  <div><dt class="text-xs text-slate-600">DPJP</dt><dd class="font-medium">{{ dokter or 'Belum ditentukan' }}</dd></div>
+  <div><dt class="text-xs text-slate-600">Status</dt><dd class="mt-0.5">{{ status_kunjungan(kunjungan.status) }}</dd></div>
+</dl>
+{% endmacro %}
+
+{% block content %}
+{% if pasien %}
+<section id="ringkasan-pasien" aria-labelledby="nama-pasien" class="grid min-w-0 gap-3 scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 id="nama-pasien" class="break-words text-xl font-semibold text-slate-900">{{ pasien.nama_lengkap }}</h1>
+      <p class="mt-1 text-sm text-slate-600">
+        <span class="font-medium text-teal-800">{{ pasien.no_rm }}</span>
+        {% if pasien.nik %}<span class="mx-1">·</span> NIK {{ pasien.nik }}{% endif %}
+      </p>
+    </div>
+    {% if boleh_daftar %}
+    <a href="/rawat-jalan?no_rm={{ pasien.no_rm|urlencode }}" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Daftarkan kunjungan</a>
+    {% endif %}
+  </div>
+
+  <div class="border-t border-slate-200 pt-3">
+    {% if terpilih %}
+    <div class="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 class="text-sm font-semibold">Kunjungan dipilih</h2>
+      <p class="break-all text-xs text-slate-600">{{ waktu_kunjungan(terpilih.Kunjungan.masuk_at) }} · No. {{ terpilih.Kunjungan.no_kunjungan }}</p>
+    </div>
+    {{ konteks(terpilih) }}
+    {% if terpilih.Kunjungan.status in ('terdaftar', 'diperiksa') %}
+    <div class="mt-3 border-t border-slate-200 pt-3">
+      <p class="mb-2 text-sm font-semibold">Langkah berikutnya</p>
+      <div class="flex flex-wrap items-center gap-3 text-sm">
+        {% if terpilih.Kunjungan.status == 'terdaftar' %}
+          {% if not boleh_baca %}
+          <span class="text-slate-600">Menunggu pemeriksaan oleh staf klinis</span>
+          {% endif %}
+        {% elif not boleh_baca %}
+        <span class="text-slate-600">Menunggu penyelesaian oleh staf klinis</span>
+        {% elif not ada_cppt %}
+        <a href="#cppt" class="font-semibold text-teal-800 hover:underline">Catat CPPT sebelum menyelesaikan kunjungan</a>
+        {% endif %}
+        {{ aksi_kunjungan(terpilih.Kunjungan, boleh_daftar, boleh_baca, ada_cppt, kembali_ke_pasien=true) }}
+      </div>
+      {% if boleh_baca %}
+      <p id="status-aksi-kunjungan" class="mt-2 text-sm text-red-700" role="alert" hidden>
+        Simpan atau bersihkan draf CPPT sebelum mengubah tahap kunjungan. <a href="#cppt" class="font-semibold underline">Kembali ke CPPT</a>
+      </p>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if boleh_kelola_dpjp %}
+      {% if kandidat_dpjp %}
+      <details class="mt-3">
+        <summary class="cursor-pointer text-sm font-semibold text-teal-800">{{ 'Ganti DPJP' if terpilih.Kunjungan.dokter_id else 'Tetapkan DPJP' }}</summary>
+        <form method="post" action="/rawat-jalan/{{ terpilih.Kunjungan.id }}/dpjp" class="mt-2 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+          <input type="hidden" name="dokter_sebelumnya_id" value="{{ terpilih.Kunjungan.dokter_id or '' }}">
+          <label class="grid gap-1 text-sm">Dokter di unit ini
+            <select name="dokter_id" required class="max-w-full rounded-lg border border-slate-300 p-2">
+              <option value="">Pilih dokter</option>
+              {% for _, akun in kandidat_dpjp %}
+              <option value="{{ akun.id }}">{{ akun.nama_lengkap }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Simpan DPJP</button>
+        </form>
+      </details>
+      {% elif not terpilih.Kunjungan.dokter_id %}
+      <p class="mt-3 text-sm text-slate-600">Belum ada dokter aktif yang ditempatkan di unit ini.</p>
+      {% endif %}
+    {% endif %}
+    {% if boleh_baca %}
+    <nav aria-label="Bagian kunjungan" class="mt-3 flex flex-wrap gap-3 text-sm font-medium text-teal-800">
+      <a href="#tanda-vital" class="hover:underline">Tanda vital</a>
+      <a href="#cppt" class="hover:underline">CPPT</a>
+      <a href="#diagnosis" class="hover:underline">Diagnosis</a>
+    </nav>
+    {% endif %}
+    {% elif aktif|length == 1 %}
+    <div class="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 class="text-sm font-semibold">Kunjungan aktif</h2>
+      <a href="/pasien/{{ pasien.id }}?kunjungan_id={{ aktif[0].Kunjungan.id }}" class="text-sm font-medium text-teal-800 hover:underline">Buka kunjungan aktif</a>
+    </div>
+    {{ konteks(aktif[0]) }}
+    {% elif aktif %}
+    <p class="text-sm text-slate-700">{{ aktif|length }} kunjungan aktif. Pilih kunjungan yang akan dibuka dari tabel.</p>
+    {% else %}
+    <p class="text-sm text-slate-700">Belum ada kunjungan aktif.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section aria-labelledby="judul-kunjungan" class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+  <h2 id="judul-kunjungan" class="border-b border-slate-200 px-4 py-3 font-semibold">Riwayat kunjungan</h2>
+  <div class="overflow-x-auto">
+    <table aria-labelledby="judul-kunjungan" class="w-full text-left text-sm">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr>
+          <th scope="col" class="px-3 py-2.5 sm:px-4">Tanggal</th>
+          <th scope="col" class="hidden px-4 py-2.5 md:table-cell">Unit dan lokasi</th>
+          <th scope="col" class="hidden px-4 py-2.5 md:table-cell">DPJP</th>
+          <th scope="col" class="px-3 py-2.5 sm:px-4">Status</th>
+          <th scope="col" class="px-3 py-2.5 sm:px-4">Tindakan</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for kunjungan, lokasi, dokter in riwayat %}
+        {% set dipilih = terpilih and terpilih.Kunjungan.id == kunjungan.id %}
+        <tr{% if dipilih %} class="bg-teal-50/40"{% endif %}>
+          <th scope="row" class="px-3 py-3 font-medium sm:px-4">
+            {{ waktu_kunjungan(kunjungan.masuk_at) }}
+          </th>
+          <td class="hidden px-4 py-3 md:table-cell">{{ kunjungan.poli or 'Unit belum tercatat' }}<br><span class="text-xs text-slate-600">{{ lokasi }}</span></td>
+          <td class="hidden px-4 py-3 md:table-cell">{{ dokter or 'Belum ditentukan' }}</td>
+          <td class="px-3 py-3 sm:px-4">{{ status_kunjungan(kunjungan.status) }}</td>
+          <td class="px-3 py-3 sm:px-4">
+            {% if dipilih %}
+            <a href="{% if boleh_baca %}#cppt{% else %}#ringkasan-pasien{% endif %}" aria-current="true" class="text-xs font-semibold text-teal-800 hover:underline">Terbuka</a>
+            {% else %}
+            <a href="/pasien/{{ pasien.id }}?kunjungan_id={{ kunjungan.id }}" class="text-xs font-semibold text-teal-800 hover:underline sm:text-sm">
+              Buka kunjungan<span class="sr-only"> {{ waktu_kunjungan(kunjungan.masuk_at) }} {{ kunjungan.poli or '' }}</span>
+            </a>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="px-4 py-4 text-slate-600">Pasien belum memiliki kunjungan.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if terpilih %}
+<section class="overflow-hidden rounded-xl border border-slate-200 bg-white" aria-labelledby="judul-perjalanan">
+  <h2 id="judul-perjalanan" class="border-b border-slate-200 px-4 py-3 font-semibold">Perjalanan kunjungan</h2>
+  <table aria-labelledby="judul-perjalanan" class="w-full text-left text-sm">
+    <thead class="bg-slate-50 text-slate-700">
+      <tr>
+        <th scope="col" class="px-3 py-2.5 sm:px-4">Tahap</th>
+        <th scope="col" class="px-3 py-2.5 sm:px-4">Waktu</th>
+        <th scope="col" class="px-3 py-2.5 sm:px-4">Peristiwa</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for tahap, waktu, peristiwa in perjalanan %}
+      <tr>
+        <th scope="row" class="px-3 py-3 font-medium sm:px-4">{{ tahap }}</th>
+        <td class="px-3 py-3 sm:px-4">
+          {{ waktu_kunjungan(waktu) }}
+        </td>
+        <td class="px-3 py-3 text-slate-700 sm:px-4">{{ peristiwa }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if terpilih and boleh_baca %}
+<div class="space-y-4">
+  {% include "partials/pemeriksaan_kunjungan.html" %}
+</div>
+{% endif %}
+{% else %}
+<section class="rounded-xl border border-slate-200 bg-white p-4">
+  <h1 class="text-xl font-semibold">Pasien</h1>
+  <p class="mt-1 text-sm text-slate-700">Cari pasien berdasarkan nomor RM, NIK, atau nama, atau buka pasien dari antrean.</p>
+  <a href="/rawat-jalan" class="mt-3 inline-block text-sm font-semibold text-teal-800 hover:underline">Lihat Antrean Pasien</a>
+</section>
+{% endif %}
+{% endblock %}

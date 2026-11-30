@@ -3,122 +3,116 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}SIMRZ — Sistem Informasi Manajemen Rumah Sakit{% endblock %}</title>
+  <title>{% block title %}SIMRZ — Sistem Informasi Fasilitas Kesehatan{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
 </head>
-<body class="bg-slate-100 text-slate-800 antialiased selection:bg-blue-100 selection:text-blue-900">
+{% set u = request.state.user %}
+{% set role = u.role.value if u else '' %}
+{% set klinis = role in ('admin', 'teacher', 'doctor', 'nurse') %}
+{% set loket = role in ('admin', 'registrar') %}
+{% set pembimbing = role in ('admin', 'teacher') %}
+{% set staf = klinis or loket or role == 'pharmacist' %}
+{% set beranda = '/mahasiswa' if role == 'student' else ('/rawat-jalan' if role == 'registrar' else ('/farmasi' if role == 'pharmacist' else '/')) %}
+{% set layanan = [] %}
+{% if klinis or loket %}{% set layanan = layanan + [('rawat_jalan', '/rawat-jalan', 'Antrean Pasien')] %}{% endif %}
+{% if loket %}{% set layanan = layanan + [('pendaftaran', '/pendaftaran', 'Pendaftaran')] %}{% endif %}
+{% if klinis or loket %}{% set layanan = layanan + [('poli', '/pasien', 'Pasien')] %}{% endif %}
+{% if staf %}{% set layanan = layanan + [('igd', '/igd', 'IGD'), ('rawat_inap', '/rawat-inap', 'Rawat Inap'), ('farmasi', '/farmasi', 'Farmasi')] %}{% endif %}
+{% set pendidikan = [('mahasiswa', '/mahasiswa', 'Pasien Saya')] if role == 'student' else ([('akses', '/pembimbing/akses', 'Akses Chart Mahasiswa')] if pembimbing else []) %}
+{% set pengaturan = [('fasilitas', '/fasilitas', 'Master Fasilitas')] if role == 'admin' else [] %}
+{% set pintasan = layanan[:3] if klinis or loket else (pendidikan if role == 'student' else ([('farmasi', '/farmasi', 'Farmasi')] if role == 'pharmacist' else [])) %}
 
-  <!-- ========== FLOATING RIBBON TOPBAR ========== -->
-  <div class="sticky top-2.5 z-40 px-3 sm:px-5">
-    <header class="max-w-[1600px] mx-auto bg-white/90 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-sm">
-      
-      <!-- BARIS 1: APP BAR & NAVIGASI MODUL -->
-      <div class="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
-        
-        <!-- Kiri: Brand SIMRZ & Tab Modul -->
-        <div class="flex items-center gap-x-3">
-          <a href="/" class="flex items-center gap-x-2 pe-3 border-e border-slate-200 focus:outline-none">
-            <span class="inline-flex items-center justify-center size-7 rounded-lg bg-blue-600 text-white shadow-xs">
-              <svg class="size-4" xmlns="http://w3.org" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v12"/><path d="M6 12h12"/></svg>
-            </span>
-            <div class="leading-tight">
-              <span class="font-extrabold text-sm tracking-tight text-slate-900">SIM<span class="text-blue-600">RZ</span></span>
-              <span class="block text-[10px] font-medium text-slate-400">Desktop Clinical Suite</span>
-            </div>
-          </a>
+{% macro link(item, kelas='workspace-nav-link') %}
+  {% set key, href, label = item %}
+  <a href="{{ href }}" class="{{ kelas }}" {% if active_menu == key %}aria-current="page"{% endif %}>{{ label }}</a>
+{% endmacro %}
 
-          <!-- Pill Tab Modul Aplikasi -->
-          <nav class="flex items-center gap-x-1 overflow-x-auto">
-            <a href="/pendaftaran" class="px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-x-1.5 transition-all {{ 'bg-slate-900 text-white shadow-xs' if active_menu == 'pendaftaran' else 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-              <svg class="size-3.5" xmlns="http://w3.org" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-              Pendaftaran
-            </a>
+{% macro navigasi() %}
+  <nav aria-label="Modul SIMRZ" class="workspace-nav">
+    {% for label, items in [('Pelayanan', layanan), ('Pendidikan Klinis', pendidikan), ('Pengaturan', pengaturan)] if items %}
+    <details {% if active_menu in (items|map(attribute=0)|list) %}open{% endif %}>
+      <summary>{{ label }}</summary>
+      <ul>
+        {% for item in items %}<li>{{ link(item) }}</li>{% endfor %}
+      </ul>
+    </details>
+    {% endfor %}
+  </nav>
+{% endmacro %}
 
-            <a href="/" class="px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-x-1.5 transition-all {{ 'bg-slate-900 text-white shadow-xs' if active_menu == 'poli' else 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-              <svg class="size-3.5" xmlns="http://w3.org" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
-              Poli / EMR
-              <span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold {{ 'bg-blue-500 text-white' if active_menu == 'poli' else 'bg-blue-100 text-blue-700' }}">12</span>
-            </a>
+<body hx-headers='{"X-CSRF-Token": "{{ request.session.csrf }}"}' class="workspace antialiased">
+  <a class="workspace-skip" href="#workspace-main">Lewati ke konten</a>
+  <header class="workspace-topbar">
+    <div class="workspace-brand-group">
+      <button type="button" class="workspace-button workspace-mobile-menu" id="workspace-open-menu"
+        aria-label="Buka navigasi" aria-haspopup="dialog" aria-controls="workspace-mobile-nav" aria-expanded="false">
+        <span class="workspace-menu-icon" aria-hidden="true"></span>
+      </button>
+      <a href="{{ beranda }}" class="workspace-brand"><span class="workspace-mark" aria-hidden="true"></span>SIMRZ</a>
+    </div>
 
-            <a href="/igd" class="px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-x-1.5 transition-all {{ 'bg-slate-900 text-white shadow-xs' if active_menu == 'igd' else 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-              <span class="size-1.5 rounded-full bg-red-500"></span>
-              IGD
-              <span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold {{ 'bg-red-500 text-white' if active_menu == 'igd' else 'bg-red-100 text-red-700' }}">3</span>
-            </a>
+    <nav aria-label="Akses cepat" class="workspace-shortcuts">
+      {% for item in pintasan %}{{ link(item, 'workspace-shortcut') }}{% endfor %}
+    </nav>
 
-            <a href="/rawat-inap" class="px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-x-1.5 transition-all {{ 'bg-slate-900 text-white shadow-xs' if active_menu == 'rawat_inap' else 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-              <svg class="size-3.5" xmlns="http://w3.org" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>
-              Rawat Inap
-            </a>
-
-            <a href="/farmasi" class="px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-x-1.5 transition-all {{ 'bg-slate-900 text-white shadow-xs' if active_menu == 'farmasi' else 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-              <svg class="size-3.5" xmlns="http://w3.org" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>
-              Farmasi
-              <span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold {{ 'bg-amber-500 text-white' if active_menu == 'farmasi' else 'bg-amber-100 text-amber-800' }}">5</span>
-            </a>
-          </nav>
-        </div>
-
-        <!-- Kanan: Pencarian Cepat Pasien (HTMX) & Profil Dokter -->
-        <div class="flex items-center gap-x-2.5">
-          <div class="relative w-64 sm:w-72" id="search-wrapper">
-            <div class="relative">
-              <div class="absolute inset-y-0 start-0 flex items-center pointer-events-none ps-2.5">
-                <svg class="size-3.5 text-slate-400" xmlns="http://w3.org" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              </div>
-              <input
-                id="global-patient-search"
-                type="search"
-                name="q"
-                autocomplete="off"
-                hx-get="/api/cari-pasien"
-                hx-trigger="keyup changed delay:250ms, search"
-                hx-target="#hasil-pencarian-header"
-                class="py-1.5 ps-8 pe-10 block w-full bg-slate-100/80 border border-slate-200/80 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:ring-blue-500"
-                placeholder="Cari No. RM / NIK / Nama...">
-              <div class="absolute inset-y-0 end-0 flex items-center pe-2 pointer-events-none">
-                <kbd class="px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 rounded">⌘K</kbd>
-              </div>
-            </div>
-            <div id="hasil-pencarian-header"></div>
-          </div>
-
-          <span class="hidden xl:inline-flex items-center gap-x-1.5 py-1 px-2 rounded-lg text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-            <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            SATUSEHAT
-          </span>
-
-          <div class="flex items-center gap-x-2 ps-2 border-s border-slate-200">
-            <div class="text-end hidden md:block leading-tight">
-              <p class="text-xs font-semibold text-slate-800">dr. Ahmad, Sp.PD</p>
-              <p class="text-[10px] text-slate-400">Poli Penyakit Dalam</p>
-            </div>
-            <span class="inline-flex items-center justify-center size-7 rounded-lg bg-blue-600 text-[11px] font-bold text-white">
-              DA
-            </span>
-          </div>
-        </div>
+    {% if u %}
+    <details class="workspace-account">
+      <summary class="workspace-button">
+        <span class="workspace-avatar" aria-hidden="true">{{ u.nama_lengkap[:1]|upper }}</span>
+        <span class="workspace-account-name">{{ u.username }}</span>
+      </summary>
+      <div class="workspace-account-menu">
+        <p class="text-sm font-semibold">{{ u.nama_lengkap }}</p>
+        <p class="mb-3 text-xs text-slate-600">{{ u.role.value|capitalize }}</p>
+        <form action="/logout" method="post">
+          <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+          <button type="submit" class="workspace-logout">Keluar</button>
+        </form>
       </div>
+    </details>
+    {% endif %}
+  </header>
 
-      <!-- BARIS 2: CONTEXTUAL ACTION RIBBON (Pita Perintah Per Modul) -->
-      <div class="px-3.5 py-1.5 bg-slate-50/70 rounded-b-2xl flex flex-wrap items-center justify-between gap-2 text-xs">
-        {% block ribbon %}
-        <div class="flex items-center gap-x-2 text-slate-500">
-          <span class="font-semibold text-slate-700">Workspace Aktif</span>
-          <span>•</span>
-          <span>Siap menerima input pelayanan medis</span>
-        </div>
-        {% endblock %}
-      </div>
+  <aside class="workspace-sidebar" aria-label="Navigasi desktop">
+    <div class="workspace-sidebar-header">
+      <span>Modul</span>
+      <button type="button" id="workspace-sidebar-toggle" class="workspace-button" aria-label="Lipat navigasi"
+        aria-controls="workspace-sidebar-content" aria-expanded="true">
+        <span class="workspace-menu-icon" aria-hidden="true"></span>
+      </button>
+    </div>
+    <div id="workspace-sidebar-content">{{ navigasi() }}</div>
+  </aside>
 
-    </header>
-  </div>
-  <!-- ========== END FLOATING RIBBON TOPBAR ========== -->
+  <dialog id="workspace-mobile-nav" class="workspace-mobile-nav" aria-labelledby="workspace-mobile-title">
+    <div class="workspace-sidebar-header">
+      <h2 id="workspace-mobile-title">Modul</h2>
+      <form method="dialog">
+        <button class="workspace-button workspace-close" aria-label="Tutup navigasi" autofocus>×</button>
+      </form>
+    </div>
+    {{ navigasi() }}
+  </dialog>
 
-  <!-- ========== MAIN WORKSPACE AREA ========== -->
-  <main class="max-w-[1600px] mx-auto px-3 sm:px-5 py-4 space-y-4">
-    {% block content %}{% endblock %}
+  <main id="workspace-main" tabindex="-1" class="workspace-main">
+    {% if klinis or loket %}
+    <div id="search-wrapper" class="workspace-search">
+      <label for="global-patient-search" class="sr-only">Cari pasien</label>
+      <input id="global-patient-search" type="search" name="q" autocomplete="off" placeholder="Cari No. RM / NIK / nama"
+        aria-keyshortcuts="Control+K Meta+K" hx-get="/api/cari-pasien" hx-trigger="input changed delay:250ms, search"
+        hx-target="#hasil-pencarian-header">
+      <div id="hasil-pencarian-header" aria-live="polite"></div>
+    </div>
+    {% endif %}
+    {% set contextual_actions %}{% block ribbon %}{% endblock %}{% endset %}
+    {% if contextual_actions|trim %}<div class="workspace-actions">{{ contextual_actions }}</div>{% endif %}
+    <div class="space-y-4">{% block content %}{% endblock %}</div>
   </main>
+
+  <footer class="workspace-footer">
+    <span>SIMRZ</span>
+    <time id="workspace-clock"></time>
+  </footer>
 
   <script type="module" src="{{ url_for('static', path='js/bundle.js') }}"></script>
 </body>
