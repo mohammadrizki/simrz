@@ -86,6 +86,12 @@ FastAPI, async SQLAlchemy, and Alembic run the application and database layer. J
 
 Planned work includes pharmacy returns, diagnostic result amendments and LIS/RIS integration, clinical teaching screens, and facility profiles. **IGD** and **Rawat Inap** are still placeholder workspaces. See [facility profiles, mLITE mapping, and the development roadmap](docs/DESIGN.md).
 
+## Inspiration and attribution
+
+SIMRZ is inspired by mLITE, basoro's lightweight, modular, fully web-based hospital information system. Its emphasis on simplicity and access through a browser helped shape SIMRZ's approach to hospital workflows. [mLITE by basoro](https://github.com/basoro/mlite.git)
+
+For the workspace layout, SIMRZ draws on `hepatika-tailwind`, Mohammad Rizki's personal adaptation in his own fork of mLITE. SIMRZ implements its workflows in FastAPI and PostgreSQL. The repository review found no direct reuse of mLITE source code. Any future reuse will identify the reused files, their source, and the applicable license notices. [Design notes on the mLITE references](docs/DESIGN.md#2-alur-kunjungan-dan-pemetaan-mlite)
+
 ## License
 
 See [LICENSE](LICENSE).

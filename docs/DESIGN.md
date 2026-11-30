@@ -70,7 +70,7 @@ SIMRZ memakai akun `doctor` dan `teacher` aktif sebagai sumber daftar dokter saa
 
 ### Layout antarmuka
 
-Workspace SIMRZ mengikuti pola tema admin mLITE branch `hepatika-tailwind` dari checkout lokal `43b054be`. Bar atas menampilkan pintasan dan menu akun. Modul dikelompokkan di sidebar desktop yang dapat dilipat atau dibuka lewat dialog di ponsel. Pencarian dan aksi kontekstual berada di area kerja. Halaman masuk memakai dua panel di desktop dan satu kartu di ponsel.
+Workspace SIMRZ mengambil rujukan dari `hepatika-tailwind`, adaptasi tema admin oleh Mohammad Rizki di fork pribadinya dari mLITE, pada checkout lokal `43b054be`. Bar atas menampilkan pintasan dan menu akun. Modul dikelompokkan di sidebar desktop yang dapat dilipat atau dibuka lewat dialog di ponsel. Pencarian dan aksi kontekstual berada di area kerja. Halaman masuk memakai dua panel di desktop dan satu kartu di ponsel.
 
 ### Ruang kerja berpusat pada pasien
 
