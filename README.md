@@ -1,98 +1,90 @@
 # SIMRZ
 
-Modular monolith for Indonesian healthcare facilities, built around outpatient workflows and an optional teaching layer. The prototype starts with outpatient care and supervised clinical training. The [facility profiles and module roadmap](docs/DESIGN.md#arsitektur-modular-monolith-dan-profil-faskes) describe the planned expansion. Built with FastAPI, async SQLAlchemy, Jinja2, HTMX, Tailwind/Preline, and a Tiptap rich-text editor.
+SIMRZ is a patient-centered modular monolith for Indonesian healthcare facilities. The patient workspace brings together the visit history, clinical documentation, diagnostic requests, and prescriptions. **Antrean Pasien** gives staff a table view of each active visit, its current stage, and progress across services.
 
-> **Status:** early prototype (v0.1.0). Not ready for real patient data. See [docs/DESIGN.md](docs/DESIGN.md) for the roadmap.
+> **Status:** development prototype (v0.1.0) for evaluation with synthetic data.
 
-## Features
+## Implemented workflows
 
-| Module | Status |
+| Area | Available today |
 |---|---|
-| Patient registration (auto medical record number, unique NIK) | Working |
-| Patient search and visit history workspace | Working |
-| Facility settings, locations, outpatient units, and payers | Working |
-| Outpatient registration, queue, and visit status | Working |
-| Clinician placements and attending physician (DPJP) assignment for active visits | Working |
-| Outpatient EMR: visit-linked SOAP notes with rich-text editor | Working |
-| Structured vital signs and manually coded ICD diagnoses per visit | Working |
-| Audited corrections for vital signs and diagnoses on active visits | Working |
-| Login, roles, CSRF, audit log | Working |
-| Supervisor grants for read-only SOAP, vital signs, and diagnosis per student and patient | Working |
-| Academic workflow: students fill their own practice copy of the record for assigned patients; teachers grade with rubrics and feedback (models, access rules, audit, migration, tests) | Backend done, UI pending |
-| IGD (emergency), Rawat Inap (inpatient), Farmasi (pharmacy) | Placeholder |
-
-## Tech stack
-
-- **Backend:** FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic Settings
-- **Database:** PostgreSQL with `asyncpg` for development and deployment. The existing automated tests use isolated SQLite databases.
-- **Frontend:** Jinja2 templates, HTMX, Tailwind CSS 3, Preline, Tiptap, bundled with Vite
+| Patient identity | Registration assigns a medical record number (RM) and records identity using NIK, an authorized referral letter, or a temporary identity for an unidentified patient. Search by RM or name from the queue. Staff can resolve temporary identities and review suspected duplicates. Approved links connect related records while each record retains its own visit history. |
+| Outpatient care | Registration and patient search stay in the queue workspace. The queue shows visit stages, waiting times, optional service targets, triage, an emergency marker, and progress for diagnostics and pharmacy. |
+| Facility and access | Organization, locations, service units, payers, and physician assignments in **Master Fasilitas**. Visits support an optional attending physician (DPJP). Staff access by unit can be enabled after assignments are configured. |
+| Clinical record | Visit-linked CPPT with a rich-text SOAP editor, additive templates, vital signs in Objective, and ICD suggestions in Assessment from a local catalog. Structured vital signs and diagnoses support audited corrections, including amendments after visit completion. |
+| Laboratory and radiology | Clinicians submit requests from the visit. Service staff process requests in dedicated queues and publish narrative results back to the visit. Results remain available after the visit closes. |
+| Pharmacy | Clinicians enter prescriptions manually or review medication lines detected in SOAP Plan in the right sidebar. Multiple complete items can be sent together without reloading the note. Pharmacists can approve or hold a prescription for clarification, prepare it, and record handover. |
+| Inventory | Stock receipts and balances per unit and batch, expiration dates, and movement history. Dispensing previews how the prescribed quantity will be allocated across eligible batches within one unit, earliest expiry first. Batch stocktakes record the physical count and any adjustment. |
+| Clinical teaching | Supervisors assign patients and grant students read-only access to individual chart sections. Models and services for student practice work and grading are available. The submission and grading screens are planned. |
 
 ## Getting started
 
-For an existing SQLite installation, keep its current connection until a data transfer has been planned and verified. Alembic applies the schema to the configured database. Moving existing patients, accounts, and clinical records requires a separate data transfer.
-
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 20+, and a running PostgreSQL instance. Create a development database and a PostgreSQL role that owns it before running Alembic.
+Use Python 3.12 or later, uv, Node.js 20.19+ on the 20.x line or Node.js 22.12+, and a running PostgreSQL server. Create a development database and a PostgreSQL role that owns it, then configure the connection and session key in `.env`.
 
 ```bash
 git clone https://github.com/mohammadrizki/simrz.git
 cd simrz
 
-# 1. Configuration
 cp .env.example .env
-#    set DATABASE_URL to the PostgreSQL database and role you created
-#    set SECRET_KEY to a long random value (see .env.example)
+# Edit DATABASE_URL and SECRET_KEY before continuing.
 
-# 2. Python dependencies
-uv sync
-
-# 3. Database schema (use a fresh PostgreSQL database for a new installation)
+uv sync --locked
 uv run alembic upgrade head
 
-# 4. Frontend assets (generates ./static, which is not committed)
 npm install
-npm run build        # or `npm run dev` to rebuild on change
+npm run build
 
-# 5. Users (pick one)
-uv run python -m app.cli seed-demo                 # demo teacher/student/registrar/admin (passwords printed once)
-uv run python -m app.cli create-user --username dosen1 --name "dr. Ahmad" --role teacher
-
-# 6. Tests
-uv run python -m pytest
-
-# 7. Run
+uv run python -m app.cli seed-demo
 uv run fastapi dev app/main.py
 ```
 
-Open http://127.0.0.1:8000. As admin, open **Master Fasilitas** to set the organization name and add locations, outpatient units, and payers. A new installation starts with Lokasi Utama, Poli Umum, and Umum. Use **Penempatan dokter** to attach an active doctor or teacher account to a unit. Create a clinical-only account with `uv run python -m app.cli create-user --username dokter1 --name "dr. Ratna" --role doctor`. As registrar, open **Antrean Pasien** and register a visit by medical record number, outpatient unit, and payer. The attending physician (DPJP) is optional and must have an active placement in the selected unit. As clinical staff, open **Buka kunjungan** from the queue, check the patient and visit summary, save the CPPT note, then complete the visit. The patient history retains completed notes.
+Open [SIMRZ login](http://127.0.0.1:8000/login). The demo command prints the credentials for the demo administrator, registrar, teacher, and student once. For a separate account, use the command below and enter a password at the prompt. Available clinical and service roles include `doctor`, `nurse`, `laboratorium`, `radiologi`, and `pharmacist`.
 
-The [mLite mapping and migration roadmap](docs/DESIGN.md#2-alur-kunjungan-dan-pemetaan-mlite) covers the outpatient workflow, teaching workflow, and planned hospital modules.
-
-## Project layout
-
+```bash
+uv run python -m app.cli create-user --username apoteker1 --name "Apoteker Demo" --role pharmacist
 ```
-app/
-  main.py              application setup and core routes
-  database.py          settings, async engine, session dependency
-  models/emr.py        Pasien, Kunjungan, CatatanSOAP
-  routers/rawat_jalan.py   outpatient queue and visit status
-  templates/           Jinja2 pages and HTMX partials
-  utils/tiptap_renderer.py   Tiptap JSON -> escaped HTML
-alembic/               migrations
-frontend/              Vite entry (main.js, style.css)
-static/                build output (generated, git-ignored)
+
+A new installation starts with **Lokasi Utama**, **Poli Umum**, and the **Umum** payer. Use **Master Fasilitas** to set the organization name, add service units, assign doctors to units, and grant staff access. From **Antrean Pasien**, register a visit, begin the examination, and open the patient workspace to record CPPT, request diagnostics, or prescribe.
+
+Alembic updates the schema of the configured database. Existing SQLite installations need a separate, verified data transfer to preserve accounts, patients, and clinical records when switching to PostgreSQL.
+
+### Load local catalogs
+
+Import the facility's catalog files. ICD CSV files use the UTF-8 columns `kode,nama` and are imported one ICD version at a time. The medication CSV also uses `kode,nama`. Include strength and dosage form in the medication name when needed to distinguish products.
+
+```bash
+uv run python -m app.cli impor-icd --versi 10 katalog-icd.csv
+uv run python -m app.cli impor-obat katalog-obat.csv
 ```
+
+A fresh database has empty catalogs. Importing a file again updates existing entries by code, or by version and code for ICD. Before testing stock-linked dispensing, open **Farmasi → Stok obat** and record a receipt with the medication code, unit, quantity, batch number, and expiration date.
+
+### Verify the installation
+
+```bash
+uv run python -m pytest -q
+uv run alembic check
+```
+
+The standard test suite uses isolated SQLite databases. PostgreSQL is the development and deployment database. Verify changes involving migrations, constraints, or concurrent transactions on PostgreSQL as well.
 
 ## Configuration
 
-| Variable | Default | Notes |
+| Variable | Default or example | Purpose |
 |---|---|---|
-| `DATABASE_URL` | `postgresql+asyncpg://simrz:change-me@localhost:5432/simrz` in `.env.example` | Set this to your PostgreSQL connection URL. Existing installations can still use their SQLite URL during transition. |
+| `DATABASE_URL` | `postgresql+asyncpg://simrz:change-me@localhost:5432/simrz` in `.env.example` | PostgreSQL connection used by SIMRZ and Alembic. |
+| `SECRET_KEY` | `change-me` in `.env.example` | Replace with a long random key for signing session cookies. |
+| `COOKIE_HTTPS_ONLY` | `false` | Set to `true` when serving over HTTPS. |
+| `BATASI_AKSES_UNIT` | `false` | Enable staff access limits after assigning units in **Master Fasilitas**. |
+| `TARGET_MENUNGGU_MENIT` and `TARGET_DIPERIKSA_MENIT` | Unset | Optional outpatient queue targets, in minutes. |
 
-## Security notes
+SIMRZ uses Argon2id password hashes, signed sessions, CSRF protection, and role-based access. Review the security and deployment work before using live clinical data. See [design and security notes](docs/DESIGN.md).
 
-- Login uses argon2id password hashes and signed session cookies; every POST needs a CSRF token; students cannot reach the real EMR, only their own patients' practice records and any chart parts their supervisor enabled (read-only).
-- Set `SECRET_KEY` and `COOKIE_HTTPS_ONLY=true` for any deployment, and serve only over HTTPS. See [docs/DESIGN.md](docs/DESIGN.md) for the remaining hardening list (password reset, multi-worker throttling, etc.).
-- Do not store real patient data until you have reviewed those items and your hospital's data-protection requirements.
+## Architecture and roadmap
+
+FastAPI, async SQLAlchemy, and Alembic run the application and database layer. Jinja2, HTMX, Tailwind CSS, Preline, and Tiptap provide the interface. The main code lives in `app/models/`, `app/routers/`, `app/services/`, and `app/templates/`. Frontend sources are under `frontend/`, Vite builds assets into `static/`, and migrations live in `alembic/versions/`.
+
+Planned work includes pharmacy returns, diagnostic result amendments and LIS/RIS integration, clinical teaching screens, and facility profiles. **IGD** and **Rawat Inap** are still placeholder workspaces. See [facility profiles, mLITE mapping, and the development roadmap](docs/DESIGN.md).
 
 ## License
 
