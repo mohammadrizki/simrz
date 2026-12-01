@@ -1,3 +1,6 @@
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
 from fastapi import FastAPI, Request, Depends
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -6,7 +9,7 @@ from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import require_user, verify_csrf
+from app.auth import beranda, require_user, verify_csrf
 from app.database import get_db, settings
 from app.models.auth import PERAN_DOKTER, Role, User
 from app.models.emr import Pasien
@@ -21,6 +24,8 @@ app.add_middleware(
     SessionMiddleware, secret_key=settings.secret_key, session_cookie="simrz_session",
     max_age=8 * 3600, same_site="lax", https_only=settings.cookie_https_only,
 )
+# Keep the Tailwind v4 app independent of the main frontend build directory.
+app.mount("/static/theme-customizer", StaticFiles(directory="static-theme-customizer", check_dir=False), name="static_theme")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(auth_routes.router)
 app.include_router(pembimbing.router)
@@ -37,6 +42,52 @@ app.include_router(stok_obat.router)
 # Who may use which part of the REAL medical record and hospital modules.
 # Students are deliberately excluded: they work on their own practice copy (see /mahasiswa).
 STAF = require_user(*PERAN_DOKTER, Role.NURSE, Role.ADMIN, Role.REGISTRAR, Role.PHARMACIST)
+
+
+@app.get("/theme-customizer", response_class=HTMLResponse)
+async def theme_customizer(request: Request, user: User = Depends(require_user())):
+    return templates.TemplateResponse(
+        request=request, name="theme_customizer.html", context={"beranda": beranda(user)},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/theme-customizer/preview", response_class=HTMLResponse)
+async def theme_customizer_preview(request: Request, user: User = Depends(require_user())):
+    lokasi = {"id": 1, "nama": "Lokasi contoh"}
+    poli = {"id": 1, "nama": "Poli Umum"}
+    igd = {"id": 2, "nama": "IGD Utama"}
+    pasien = {"nama_lengkap": "Pasien Contoh A", "no_rm": "DEMO-001"}
+    rows = []
+    for nomor, jenis, unit, stasiun, prioritas in (
+        (1, "rawat_jalan", poli, "Menunggu pemeriksaan", None),
+        (2, "igd", igd, "Diperiksa", "kuning"),
+        (3, "rawat_inap", {"id": 3, "nama": "Bangsal Melati"}, "Dirawat", None),
+    ):
+        rows.append({
+            "kunjungan": {"id": nomor, "jenis": jenis, "poli": unit["nama"], "masuk_at": datetime.now(UTC)},
+            "pasien": pasien if nomor == 1 else {"nama_lengkap": f"Pasien Contoh {chr(64 + nomor)}", "no_rm": f"DEMO-00{nomor}"},
+            "lokasi": lokasi, "alamat": "#", "aktif": True, "rawat_jalan": jenis == "rawat_jalan",
+            "jenis": rawat_jalan.POSISI_UTAMA[jenis], "stasiun": stasiun, "prioritas": prioritas,
+            "diperiksa": nomor != 1, "ada_cppt": nomor == 3,
+            "progres_penunjang": [("laboratorium", "menunggu", 1)] if nomor == 2 else [],
+            "durasi_tahap": "12 mnt", "durasi_total": "28 mnt", "bed": "01" if nomor == 3 else None,
+        })
+    return templates.TemplateResponse(
+        request=request, name="rawat_jalan.html",
+        context={
+            "preview_layout": True, "active_menu": "rawat_jalan",
+            "preview_user": SimpleNamespace(role=Role.ADMIN, nama_lengkap="Akun Contoh", username="Akun Contoh"),
+            "antrean": rows, "jumlah_pasien": len(rows), "jumlah_terdaftar": 1, "jumlah_diperiksa": 0,
+            "posisi_utama": rawat_jalan.POSISI_UTAMA, "posisi_penunjang": rawat_jalan.POSISI_PENUNJANG,
+            "boleh_daftar": True, "boleh_periksa": True, "pasien_terpilih": pasien,
+            "lokasi": [lokasi], "unit": [(poli, lokasi), (igd, lokasi)],
+            "jenis_unit_pendaftaran": {"rawat_jalan", "igd"},
+            "filter_unit": [(poli, lokasi["nama"]), (igd, lokasi["nama"])],
+            "penjamin": [{"id": 1, "nama": "Umum"}], "dokter": [],
+        },
+        headers={"Cache-Control": "no-store", "Content-Security-Policy": "frame-ancestors 'self'; form-action 'none'"},
+    )
 
 
 @app.get("/pendaftaran", response_class=HTMLResponse)

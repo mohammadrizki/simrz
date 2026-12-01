@@ -15,3 +15,4 @@ from app.models.resep import Resep, TelaahResep
 from app.models.katalog_obat import KatalogObat
 from app.models.stok_obat import BatchStokObat, MutasiStokObat, ReturObat, StokObat
 from app.models.rawat_inap import AdmisiRawatInap, PerpindahanRawatInap, TempatTidur
+from app.models.referensi_kfa import ReferensiKFA

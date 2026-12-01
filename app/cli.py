@@ -10,14 +10,16 @@ import re
 import getpass
 import secrets
 from datetime import date
+from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
 from app.auth import hash_password
-from app.database import AsyncSessionLocal
+from app.database import AsyncSessionLocal, settings
 from app.models import (
-    JenisKarya, KatalogICD, KatalogObat, KatalogPemeriksaan, Pasien, Penempatan, Role, Rubrik, RubrikKriteria, Stase, User,
+    JenisKarya, KatalogICD, KatalogObat, KatalogPemeriksaan, Pasien, Penempatan, Role, ReferensiKFA, Rubrik, RubrikKriteria, Stase, User,
 )
+from app.services.kfa import KODE_OBAT, ambil_katalog_obat, baca_ekspor_mlite
 from app.services.workflow import tugaskan_pasien
 
 
@@ -84,7 +86,7 @@ async def impor_icd(path: str, versi: str) -> None:
     print(f"{len(entri)} entri ICD-{versi} diproses.")
 
 
-def baca_katalog_csv(path: str) -> dict[str, str]:
+def baca_katalog_csv(path: str, *, panjang_nama: int = 150) -> dict[str, str]:
     entri = {}
     with open(path, encoding="utf-8-sig", newline="") as sumber:
         reader = csv.DictReader(sumber)
@@ -93,7 +95,7 @@ def baca_katalog_csv(path: str) -> dict[str, str]:
         for row in reader:
             kode = (row["kode"] or "").strip().upper()
             nama = (row["nama"] or "").strip()
-            if not 1 <= len(kode) <= 40 or not 1 <= len(nama) <= 150 or kode in entri:
+            if not 1 <= len(kode) <= 40 or not 1 <= len(nama) <= panjang_nama or kode in entri:
                 raise SystemExit(f"Kode, nama, atau duplikasi tidak valid pada baris {reader.line_num}.")
             entri[kode] = nama
     if not entri:
@@ -102,7 +104,7 @@ def baca_katalog_csv(path: str) -> dict[str, str]:
 
 
 async def impor_obat(path: str) -> None:
-    entri = baca_katalog_csv(path)
+    entri = baca_katalog_csv(path, panjang_nama=500)
     async with AsyncSessionLocal() as db:
         katalog = {obat.kode: obat for obat in await db.scalars(select(KatalogObat))}
         for kode, nama in entri.items():
@@ -112,6 +114,61 @@ async def impor_obat(path: str) -> None:
                 db.add(KatalogObat(kode=kode, nama=nama))
         await db.commit()
     print(f"{len(entri)} entri obat diproses.")
+
+
+async def impor_kfa_obat(dry_run: bool) -> None:
+    client_id = settings.satusehat_client_id
+    client_secret = settings.satusehat_client_secret
+    if not client_id or not client_secret:
+        raise SystemExit("Isi SATUSEHAT_CLIENT_ID dan SATUSEHAT_CLIENT_SECRET produksi pada .env lokal.")
+    try:
+        entri, panjang = await asyncio.to_thread(
+            ambil_katalog_obat, client_id.get_secret_value(), client_secret.get_secret_value(),
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    async with AsyncSessionLocal() as db:
+        katalog = dict((await db.execute(select(KatalogObat.kode, KatalogObat.nama))).all())
+        baru = {kode: nama for kode, nama in entri.items() if kode not in katalog}
+        konflik = sum(kode in katalog and katalog[kode] != nama for kode, nama in entri.items())
+        if not dry_run:
+            db.add_all(KatalogObat(kode=kode, nama=nama) for kode, nama in baru.items())
+            await db.commit()
+    status = "simulasi" if dry_run else "impor"
+    print(f"KFA ({status}): {len(baru)} baru, {len(entri) - len(baru) - konflik} sudah cocok, "
+          f"{konflik} nama lokal dipertahankan, {panjang} nama melampaui kapasitas katalog.")
+
+
+async def impor_kfa_mlite(path: Path, dry_run: bool) -> None:
+    try:
+        referensi = baca_ekspor_mlite(path)
+    except (OSError, ValueError, csv.Error) as exc:
+        raise SystemExit(str(exc)) from None
+    produk = {kode: item["nama"] for kode, item in referensi.items()
+              if item["jenis"] == "obat" and KODE_OBAT.fullmatch(kode)}
+    async with AsyncSessionLocal() as db:
+        ref_lokal = {row.kode: row for row in await db.scalars(select(ReferensiKFA))}
+        katalog = dict((await db.execute(select(KatalogObat.kode, KatalogObat.nama))).all())
+        ref_baru = [item for kode, item in referensi.items() if kode not in ref_lokal]
+        ref_ubah = [(ref_lokal[kode], item) for kode, item in referensi.items() if kode in ref_lokal
+                    and (ref_lokal[kode].nama, ref_lokal[kode].jenis, ref_lokal[kode].rincian)
+                    != (item["nama"], item["jenis"], item["rincian"])]
+        katalog_baru = [{"kode": kode, "nama": nama} for kode, nama in produk.items() if kode not in katalog]
+        konflik = sum(kode in katalog and katalog[kode] != nama for kode, nama in produk.items())
+        if not dry_run:
+            if ref_baru:
+                await db.execute(insert(ReferensiKFA), ref_baru)
+            for row, item in ref_ubah:
+                row.nama, row.jenis, row.rincian, row.sumber = (
+                    item["nama"], item["jenis"], item["rincian"], item["sumber"],
+                )
+            if katalog_baru:
+                await db.execute(insert(KatalogObat), katalog_baru)
+            await db.commit()
+    status = "simulasi" if dry_run else "impor"
+    print(f"KFA mLITE ({status}): {len(referensi)} referensi, {len(ref_baru)} baru, {len(ref_ubah)} diperbarui. "
+          f"Katalog Farmasi: {len(produk)} kode, {len(katalog_baru)} baru, {konflik} nama lokal dipertahankan. "
+          f"{len(referensi) - len(produk)} kode khusus referensi.")
 
 
 async def impor_pemeriksaan(path: str, jenis: str) -> None:
@@ -158,6 +215,11 @@ def main() -> None:
     icd.add_argument("csv")
     obat = sub.add_parser("impor-obat")
     obat.add_argument("csv")
+    kfa = sub.add_parser("impor-kfa-obat")
+    kfa.add_argument("--dry-run", action="store_true")
+    mlite = sub.add_parser("impor-kfa-mlite")
+    mlite.add_argument("csv", type=Path)
+    mlite.add_argument("--dry-run", action="store_true")
     pemeriksaan = sub.add_parser("impor-pemeriksaan")
     pemeriksaan.add_argument("--jenis", choices=["laboratorium", "radiologi"], required=True)
     pemeriksaan.add_argument("csv")
@@ -171,6 +233,10 @@ def main() -> None:
         asyncio.run(impor_icd(a.csv, a.versi))
     elif a.cmd == "impor-obat":
         asyncio.run(impor_obat(a.csv))
+    elif a.cmd == "impor-kfa-obat":
+        asyncio.run(impor_kfa_obat(a.dry_run))
+    elif a.cmd == "impor-kfa-mlite":
+        asyncio.run(impor_kfa_mlite(a.csv, a.dry_run))
     elif a.cmd == "impor-pemeriksaan":
         asyncio.run(impor_pemeriksaan(a.csv, a.jenis))
     elif a.cmd == "buat-rubrik-soap-demo":

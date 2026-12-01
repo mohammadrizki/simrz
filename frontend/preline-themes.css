@@ -337,7 +337,7 @@
 
 /* Retro uses square corners in Preline. */
 :root[data-theme="theme-retro"] :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl,
-  .rounded-2xl, .rounded-3xl, .rounded-full, .workspace-button, .workspace-brand .workspace-mark,
+  .rounded-2xl, .rounded-3xl, .rounded-full, .workspace-button,
   .workspace-account-menu, .workspace-shortcut, .workspace-search input, .patient-panel) {
   border-radius: 0;
 }

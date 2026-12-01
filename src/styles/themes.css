@@ -1,0 +1,95 @@
+@import "tailwindcss-v4" source(none);
+@import "preline/variants.css";
+@source "../../app/templates/theme_customizer.html";
+@source "../../app/templates/partials/logo_simrz.html";
+@source "../theme-customizer";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-1: var(--surface-1);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+}
+
+:root {
+  color-scheme: light;
+  --background: hsl(221.212 18.00% 98.00%);
+  --surface: hsl(221.212 14.00% 94.00%);
+  --surface-1: hsl(41.212 8.00% 89.00%);
+  --foreground: hsl(221.212 16.00% 15.00%);
+  --muted-foreground: hsl(221.212 12.00% 40.00%);
+  --border: hsl(221.212 10.00% 52.00%);
+  --primary: hsl(221.212 83.19% 53.00%);
+  --primary-foreground: hsl(0.000 0.00% 100.00%);
+  --secondary: hsl(41.212 8.00% 89.00%);
+  --secondary-foreground: hsl(0.000 0.00% 0.00%);
+  --accent: hsl(41.212 83.19% 35.00%);
+  --accent-foreground: hsl(0.000 0.00% 0.00%);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: hsl(221.212 18.00% 10.00%);
+  --surface: hsl(221.212 14.00% 16.00%);
+  --surface-1: hsl(41.212 8.00% 22.00%);
+  --foreground: hsl(221.212 16.00% 95.00%);
+  --muted-foreground: hsl(221.212 12.00% 72.00%);
+  --border: hsl(221.212 10.00% 55.00%);
+  --primary: hsl(221.212 83.19% 62.33%);
+  --primary-foreground: hsl(0.000 0.00% 0.00%);
+  --secondary: hsl(41.212 8.00% 22.00%);
+  --secondary-foreground: hsl(0.000 0.00% 100.00%);
+  --accent: hsl(41.212 83.19% 53.33%);
+  --accent-foreground: hsl(0.000 0.00% 0.00%);
+}
+
+@layer base {
+  [hidden] { display: none !important; }
+  :where(button:not(:disabled), select, input[type="color"]) { cursor: pointer; }
+  :where(button, a, select, input, textarea):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .simrz-logo {
+    --logo-primary: var(--primary);
+    --logo-on-primary: var(--primary-foreground);
+    --logo-foreground: var(--foreground);
+    display: block;
+    width: 6.25rem;
+    height: auto;
+  }
+
+  .control, .button {
+    border: 1px solid var(--border);
+    border-radius: .625rem;
+    min-height: 2.5rem;
+    padding: .5rem .75rem;
+    font-size: .875rem;
+  }
+  .control { width: 100%; background: var(--background); color: var(--foreground); }
+  .button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; font-weight: 650; background: var(--background); }
+  .button:hover { text-decoration: underline; text-underline-offset: .2em; }
+  .button-primary { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+  .button-secondary { border-color: var(--secondary); background: var(--secondary); color: var(--secondary-foreground); }
+  .budget-track { display: grid; grid-template-columns: 6fr 3fr 1fr; }
+  .budget-track > :nth-child(1) { background: var(--background); }
+  .budget-track > :nth-child(2) { background: var(--surface-1); }
+  .budget-track > :nth-child(3) { background: var(--accent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0s !important; }
+}

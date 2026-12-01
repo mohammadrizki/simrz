@@ -86,22 +86,16 @@
   white-space: nowrap;
 }
 
-.workspace-mark {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 1.75rem;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: .5rem;
-  background: var(--ui-action);
-  color: var(--ui-on-action);
+.simrz-logo {
+  --logo-primary: var(--ui-action);
+  --logo-on-primary: var(--ui-on-action);
+  --logo-foreground: var(--ui-text);
+  display: block;
+  width: 6.75rem;
+  height: auto;
 }
 
-.workspace-mark::before {
-  content: '+';
-  font-size: 1.4rem;
-  line-height: 1;
-}
+.login-workspace .simrz-logo { width: 9.5rem; }
 
 .workspace-button {
   justify-content: center;
@@ -531,3 +525,19 @@
   border-radius: .75rem;
   background: var(--ui-content);
 }
+
+/* Legacy utility surfaces follow applied themes without changing clinical status colors. */
+:root[data-custom-theme] .bg-white { background-color: var(--ui-content); }
+:root[data-custom-theme] .text-white:is(.bg-blue-600, .bg-blue-700, .bg-blue-800, .bg-teal-600, .bg-teal-700, .bg-teal-800) {
+  color: var(--ui-on-action);
+}
+:root[data-custom-theme] :is(.workspace-nav-link, .workspace-shortcut)[aria-current="page"] {
+  box-shadow: inset .2rem 0 var(--accent);
+}
+:root[data-custom-theme].dark .text-red-700,
+:root[data-custom-theme].dark .text-red-800 { color: #fda4af; }
+:root[data-custom-theme].dark :is(.bg-red-50, .bg-red-100) { background-color: #3c1720; }
+:root[data-custom-theme].dark :is(.text-amber-700, .text-amber-800) { color: #fcd34d; }
+:root[data-custom-theme].dark :is(.bg-amber-50, .bg-amber-100) { background-color: #392a12; }
+:root[data-custom-theme].dark :is(.text-green-700, .text-green-800, .text-emerald-700, .text-emerald-800) { color: #86efac; }
+:root[data-custom-theme].dark :is(.bg-green-50, .bg-green-100, .bg-emerald-50, .bg-emerald-100) { background-color: #102f26; }

@@ -37,6 +37,41 @@
   </form>
 </details>
 {% endif %}
+<div class="flex flex-wrap items-end justify-between gap-3">
+  <form method="get" action="/farmasi/stok" class="flex flex-wrap items-end gap-2 text-sm" id="ukuran-halaman-stok">
+    <label class="grid gap-1">Baris per halaman
+      <select name="per_halaman" class="rounded-lg border border-ui-control-line bg-ui-content p-2">
+        {% for nilai, label in [('10', '10'), ('25', '25'), ('50', '50'), ('100', '100'), ('custom', 'Kustom'), ('all', 'Semua')] %}
+        <option value="{{ nilai }}"{% if per_halaman == nilai %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div id="jumlah-kustom-stok">
+      <label class="grid gap-1">Jumlah kustom
+        <input type="number" name="jumlah_kustom" min="1" value="{{ jumlah_kustom }}"
+               class="w-28 rounded-lg border border-ui-control-line bg-ui-content p-2">
+      </label>
+    </div>
+    <button class="rounded-lg border border-ui-control-line bg-ui-content px-3 py-2 font-medium hover:bg-ui-toolbar">Terapkan</button>
+  </form>
+  <p class="text-sm text-ui-muted" data-rentang-stok>{{ awal }}–{{ akhir }} dari {{ total }} baris stok</p>
+</div>
+<script>
+  (() => {
+    const form = document.getElementById('ukuran-halaman-stok');
+    const pilihan = form.elements.per_halaman;
+    const jumlah = form.elements.jumlah_kustom;
+    const kontrolKustom = document.getElementById('jumlah-kustom-stok');
+    function tampilkanJumlah() {
+      const kustom = pilihan.value === 'custom';
+      kontrolKustom.hidden = !kustom;
+      jumlah.disabled = !kustom;
+      jumlah.required = kustom;
+    }
+    pilihan.addEventListener('change', tampilkanJumlah);
+    tampilkanJumlah();
+  })();
+</script>
 <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
   <table class="w-full text-left text-sm">
     <thead><tr><th scope="col" class="p-3">Obat</th><th scope="col">Unit</th><th scope="col">Saldo total</th><th scope="col">Batch</th><th scope="col">Riwayat</th></tr></thead>
@@ -60,4 +95,29 @@
     </tbody>
   </table>
 </div>
+{% if total_halaman > 1 %}
+{% set ukuran = dict(per_halaman=per_halaman, jumlah_kustom=jumlah_kustom) %}
+<nav aria-label="Halaman daftar stok" class="flex flex-wrap items-center justify-between gap-3 text-sm">
+  <div class="flex flex-wrap gap-3">
+    {% if halaman > 1 %}
+      <a class="font-medium text-ui-on-selection underline" href="/farmasi/stok?{{ dict(ukuran, halaman=1)|urlencode }}">Pertama</a>
+      <a class="font-medium text-ui-on-selection underline" rel="prev" href="/farmasi/stok?{{ dict(ukuran, halaman=halaman-1)|urlencode }}">Sebelumnya</a>
+    {% endif %}
+    {% if halaman < total_halaman %}
+      <a class="font-medium text-ui-on-selection underline" rel="next" href="/farmasi/stok?{{ dict(ukuran, halaman=halaman+1)|urlencode }}">Berikutnya</a>
+      <a class="font-medium text-ui-on-selection underline" href="/farmasi/stok?{{ dict(ukuran, halaman=total_halaman)|urlencode }}">Terakhir</a>
+    {% endif %}
+  </div>
+  <form method="get" action="/farmasi/stok" class="flex flex-wrap items-center gap-2">
+    <input type="hidden" name="per_halaman" value="{{ per_halaman }}">
+    {% if per_halaman == 'custom' %}<input type="hidden" name="jumlah_kustom" value="{{ jumlah_kustom }}">{% endif %}
+    <label>Halaman
+      <input name="halaman" type="number" min="1" max="{{ total_halaman }}" value="{{ halaman }}" required
+             class="w-20 rounded-lg border border-ui-control-line bg-ui-content p-1.5">
+      dari {{ total_halaman }}
+    </label>
+    <button class="rounded-lg border border-ui-control-line bg-ui-content px-2.5 py-1.5 hover:bg-ui-toolbar">Ke halaman</button>
+  </form>
+</nav>
+{% endif %}
 {% endblock %}

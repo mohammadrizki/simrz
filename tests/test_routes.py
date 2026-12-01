@@ -102,7 +102,7 @@ def db_rows(env, stmt):
 
 def test_anonymous_redirected_to_login(env):
     c = client()
-    for path in ("/", "/pendaftaran", "/pembimbing/akses", "/mahasiswa", "/rawat-jalan"):
+    for path in ("/", "/pendaftaran", "/pembimbing/akses", "/mahasiswa", "/rawat-jalan", "/theme-customizer"):
         r = c.get(path)
         assert r.status_code == 303 and r.headers["location"] == "/login"
 
@@ -1567,6 +1567,75 @@ def test_katalog_obat_search_and_reimport(env, monkeypatch, tmp_path):
     loket = client()
     login(loket, "loket")
     assert loket.post(url, data={"q": "tablet", "csrf_token": csrf_of(loket, "/rawat-jalan")}).status_code == 403
+
+
+def test_impor_kfa_persists_only_new_catalog_items(env, monkeypatch):
+    from pydantic import SecretStr
+    from app import cli
+
+    async def seed():
+        async with env["Session"]() as db:
+            db.add(KatalogObat(kode="92000001", nama="Nama lokal"))
+            await db.flush()
+            db.add(StokObat(unit_id=env["unit"], kode_obat="92000001", satuan="tablet", saldo=7))
+            await db.commit()
+
+    asyncio.run(seed())
+    monkeypatch.setattr(cli, "AsyncSessionLocal", env["Session"])
+    monkeypatch.setattr(cli.settings, "satusehat_client_id", SecretStr("sintetis"))
+    monkeypatch.setattr(cli.settings, "satusehat_client_secret", SecretStr("sintetis"))
+    monkeypatch.setattr(cli, "ambil_katalog_obat", lambda *_: ({"92000001": "Nama KFA", "93000001": "Produk baru"}, 0))
+    asyncio.run(cli.impor_kfa_obat(dry_run=True))
+    assert len(db_rows(env, select(KatalogObat))) == 1
+    asyncio.run(cli.impor_kfa_obat(dry_run=False))
+    asyncio.run(cli.impor_kfa_obat(dry_run=False))
+    assert {obat.kode: obat.nama for obat in db_rows(env, select(KatalogObat))} == {
+        "92000001": "Nama lokal", "93000001": "Produk baru",
+    }
+    stok, = db_rows(env, select(StokObat))
+    assert stok.satuan == "tablet" and stok.saldo == 7
+
+
+def test_stok_resep_soaps_filters_form_strength_and_location(env):
+    async def seed():
+        async with env["Session"]() as db:
+            lokasi_lain = Lokasi(organisasi_id=1, kode="LAIN", nama="Lokasi lain")
+            db.add(lokasi_lain)
+            await db.flush()
+            unit_lain = UnitLayanan(lokasi_id=lokasi_lain.id, kode="F-LAIN", nama="Unit stok lain")
+            visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"],
+                              unit_layanan_id=env["unit"], status="diperiksa")
+            daftar = [
+                ("T500", "Paracetamol 500 mg", "Tablet"),
+                ("K500", "Paracetamol 500 mg kapsul", "kapsul"),
+                ("T50", "Paracetamol 50 mg", "tablet"),
+                ("KOM", "Paracetamol 500 mg + bahan lain", "tablet"),
+                ("LUAR", "Paracetamol 500 mg kaplet", "kaplet"),
+            ]
+            db.add_all([visit, unit_lain, *(KatalogObat(kode=kode, nama=nama) for kode, nama, _ in daftar)])
+            await db.flush()
+            db.add_all([StokObat(unit_id=unit_lain.id if kode == "LUAR" else env["unit"],
+                                 kode_obat=kode, satuan=satuan) for kode, _, satuan in daftar])
+            await db.commit()
+            return visit.id
+
+    visit = asyncio.run(seed())
+    dokter, loket = client(), client()
+    login(dokter, "dokter")
+    login(loket, "loket")
+    url = f"/farmasi/kunjungan/{visit}/stok-obat"
+    token = csrf_of(dokter, "/rawat-jalan")
+    assert dokter.post(url, data={"q": "Paracetamol"}).status_code == 403
+    assert loket.post(url, data={"csrf_token": csrf_of(loket, "/rawat-jalan"), "q": "Paracetamol"}).status_code == 403
+    data = {"csrf_token": token, "q": "Paracetamol tab mg 500"}
+    rows = dokter.post(url, data=data).json()
+    assert [row for row in rows if row["tepat"]] == [
+        {"kode": "T500", "nama": "Paracetamol 500 mg", "satuan": "tablet", "tepat": True},
+    ]
+    rows = dokter.post(url, data={**data, "q": "Paracetamol 500 mg"}).json()
+    assert {row["kode"] for row in rows} == {"T500", "K500", "KOM"}
+    assert {row["kode"] for row in rows if row["tepat"]} == {"T500", "K500"}
+    assert dokter.post(url, data={**data, "q": "Paracetamol 1000 mg"}).json() == []
 
 
 def test_kirim_daftar_resep_atomik_dan_aman_diulang(env):

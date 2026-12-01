@@ -60,6 +60,19 @@ uv run python -m app.cli impor-pemeriksaan --jenis laboratorium katalog-lab.csv
 uv run python -m app.cli impor-pemeriksaan --jenis radiologi katalog-radiologi.csv
 ```
 
+To import active SATUSEHAT KFA medicines (product codes 92 and 93), set
+`SATUSEHAT_CLIENT_ID` and `SATUSEHAT_CLIENT_SECRET` in your local `.env`.
+Run `uv run python -m app.cli impor-kfa-obat --dry-run`, then repeat without
+`--dry-run` to save new catalogue entries. Existing local names are preserved
+when codes already exist. Catalogue entries do not create stock balances or units.
+
+For a KFA CSV exported by mLITE, run `uv run python -m app.cli impor-kfa-mlite path/to/export.csv --dry-run`,
+then repeat without `--dry-run` to import. SIMRZ preserves the source details in
+`referensi_kfa` and adds medicine codes 92/93 to the Pharmacy catalogue. Packaging
+codes (94) are available as reference entries.
+
+
+
 A fresh database has empty catalogs. Importing a file again updates existing entries. ICD entries are keyed by version and code, and examinations by service and code. Before testing stock-linked dispensing, open **Farmasi → Stok obat** and record a receipt with the medication code, unit, quantity, batch number, and expiration date.
 
 ### Try clinical teaching
@@ -93,7 +106,17 @@ SIMRZ uses Argon2id password hashes, signed sessions, CSRF protection, and role-
 
 ## Architecture and roadmap
 
-FastAPI, async SQLAlchemy, and Alembic run the application and database layer. Jinja2, HTMX, Tailwind CSS, Preline, and Tiptap provide the interface. The main code lives in `app/models/`, `app/routers/`, `app/services/`, and `app/templates/`. Frontend sources are under `frontend/`, Vite builds assets into `static/`, and migrations live in `alembic/versions/`.
+FastAPI, async SQLAlchemy, and Alembic run the application and database layer. Jinja2, HTMX, Tailwind CSS, Preline, and Tiptap provide the interface. The main code lives in `app/models/`, `app/routers/`, `app/services/`, and `app/templates/`. Frontend sources are under `frontend/`, Vite builds the main workspace into `static/` and the customizer into `static-theme-customizer/`, and migrations live in `alembic/versions/`.
+
+### Theme Customizer
+
+Sign in and open **Account → Theme Customizer**, or visit `/theme-customizer`. The preview renders the actual SIMRZ patient-queue template with synthetic data and disabled service actions. **Terapkan Tema** applies the preview colors and Light/Dark mode to the SIMRZ workspace and sign-in page on the same browser. To return to a built-in theme, select one from **Account → Tema tampilan**.
+
+- `src/styles/themes.css` defines the semantic tokens, Tailwind CSS v4 bindings, and the preview’s 60–30–10 color roles.
+- `src/theme-customizer/` handles palette selection, HSL harmony and contrast calculations, Preline initialization, and application to SIMRZ.
+- `app/templates/theme_customizer.html` renders the dashboard preview and controls.
+- Run `npm ci` and `npm run build` to build SIMRZ and the customizer. Use `npm run build:theme` or `npm run dev:theme` to build or watch only the customizer. Run `npm run test:theme` for the color calculation and preference tests. If a Vite watcher is already active, run `npm run build:theme -- --bypass-lock` to build the separate customizer assets.
+
 
 Planned work includes LIS/RIS integration, ward-based teaching assignments, and additional facility profiles. **IGD** is still a placeholder. Inpatient clinical documentation and ward-based teaching assignments are planned. See [facility profiles, mLITE mapping, and the development roadmap](docs/DESIGN.md).
 

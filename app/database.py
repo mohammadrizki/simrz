@@ -1,4 +1,4 @@
-from pydantic import PositiveInt
+from pydantic import PositiveInt, SecretStr
 from sqlalchemy import event
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     target_menunggu_menit: PositiveInt | None = None
     target_diperiksa_menit: PositiveInt | None = None
     batasi_akses_unit: bool = False
+    satusehat_client_id: SecretStr | None = None
+    satusehat_client_secret: SecretStr | None = None
     model_config = SettingsConfigDict(env_file=".env")
 
 settings = Settings()

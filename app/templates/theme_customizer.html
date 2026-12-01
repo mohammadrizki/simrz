@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Theme Customizer · SIMRZ</title>
+  <link rel="stylesheet" href="{{ url_for('static_theme', path='app.css') }}">
+  <script type="module" src="{{ url_for('static_theme', path='app.js') }}"></script>
+</head>
+<body data-home="{{ beranda }}" class="min-h-dvh bg-background text-foreground antialiased">
+  <a href="#preview" class="sr-only focus:not-sr-only">Lewati ke preview</a>
+  <header class="border-b border-border/40 bg-surface">
+    <div class="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
+      <div class="flex items-center gap-3">
+        <a href="{{ beranda }}" class="block shrink-0 rounded-sm" aria-label="Kembali ke SIMRZ">{% include "partials/logo_simrz.html" %}</a>
+        <div>
+          <h1 class="text-base font-semibold tracking-tight">Theme Customizer</h1>
+          <p class="text-xs text-muted-foreground">Live Preview</p>
+        </div>
+      </div>
+      <button type="button" class="button button-primary" data-hs-overlay="#theme-controls" aria-controls="theme-controls" aria-haspopup="dialog" aria-expanded="false">Sesuaikan tema</button>
+    </div>
+  </header>
+
+  <main id="preview" class="mx-auto max-w-[90rem] px-4 py-5 sm:px-8">
+    <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+      <h2 class="text-xl font-semibold">Antrean Pasien</h2>
+      <p class="text-sm text-muted-foreground">Data contoh · pengaturan belum diterapkan</p>
+    </div>
+    <iframe id="simrz-layout-preview" src="/theme-customizer/preview" title="Pratinjau layout Antrean Pasien"
+            sandbox="allow-scripts allow-same-origin"
+            class="h-[72dvh] min-h-120 w-full rounded-xl border border-border/50 bg-background"></iframe>
+    <div class="budget-track mt-4 h-3 overflow-hidden rounded-full border border-border/50" aria-hidden="true"><span></span><span></span><span></span></div>
+    <p class="mt-2 text-xs text-muted-foreground">60% Netral · 30% Permukaan · 10% Aksen</p>
+  </main>
+
+  <aside id="theme-controls" class="hs-overlay hs-overlay-open:translate-x-0 fixed inset-y-0 end-0 z-60 hidden w-full max-w-md translate-x-full border-s border-border bg-surface transition-transform duration-300 lg:[--overlay-backdrop:false] lg:[--body-scroll:true]" role="dialog" aria-modal="true" aria-labelledby="theme-title" tabindex="-1">
+    <div class="flex h-full flex-col">
+      <header class="flex items-center justify-between gap-4 border-b border-border/50 px-5 py-4">
+        <h2 id="theme-title" class="text-lg font-semibold">Sesuaikan tema</h2>
+        <button type="button" class="button" data-hs-overlay="#theme-controls" aria-label="Tutup pengaturan tema">×</button>
+      </header>
+      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+        <label class="grid gap-1.5 text-sm font-medium" for="theme-preset">Preset tema
+          <select id="theme-preset" class="control">
+            <option value="custom" disabled>Warna kustom</option>
+            <optgroup label="Preset harmoni">
+              <option value="oceanic">Oceanic Contrast</option>
+              <option value="royal">Royal Harvest</option>
+              <option value="teal-coral">Teal Coral</option>
+              <option value="crimson-mint">Crimson Mint</option>
+            </optgroup>
+            <optgroup label="Preline UI">
+              {% for value, name in daftar_tema_preline.items() %}<option value="{{ value }}">{{ name }}</option>{% endfor %}
+            </optgroup>
+          </select>
+        </label>
+        <fieldset>
+          <legend class="mb-2 text-sm font-medium">Harmoni warna</legend>
+          <div class="grid gap-2 text-sm">
+            <label class="flex items-center gap-2"><input type="radio" class="accent-primary" name="harmony" value="complementary" checked> Complementary</label>
+            <label class="flex items-center gap-2"><input type="radio" class="accent-primary" name="harmony" value="split"> Split-Complementary</label>
+          </div>
+        </fieldset>
+        <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
+          <label class="grid gap-1.5 text-sm font-medium" for="theme-color">Primary
+            <input id="theme-color" type="color" value="#2563eb" class="h-10 w-16 rounded-lg border border-border bg-background p-1">
+          </label>
+          <label class="grid gap-1.5 text-sm font-medium" for="theme-family">Palet Tailwind
+            <select id="theme-family" class="control">
+              <option value="">Warna kustom</option>
+              <option>blue</option><option>indigo</option><option>teal</option><option>rose</option><option>amber</option><option>emerald</option><option>violet</option>
+            </select>
+          </label>
+        </div>
+        <div>
+          <p id="shade-label" class="mb-2 text-sm font-medium">Tingkat warna 50–950</p>
+          <div id="theme-shades" class="flex flex-wrap gap-1.5" role="group" aria-labelledby="shade-label"></div>
+        </div>
+        <label class="flex items-center gap-2 text-sm font-medium">
+          <input id="theme-dark" type="checkbox" class="accent-primary" role="switch"> Dark mode
+        </label>
+        <dl id="theme-contrast" class="grid grid-cols-2 gap-2 text-xs" aria-label="Rasio kontras"></dl>
+      </div>
+      <footer class="grid gap-2 border-t border-border/50 p-5">
+        <button id="theme-apply" type="button" class="button button-primary">Terapkan Tema</button>
+        <p id="apply-status" role="status" class="text-sm text-muted-foreground empty:hidden"></p>
+      </footer>
+    </div>
+  </aside>
+
+</body>
+</html>

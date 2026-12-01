@@ -8,4 +8,4 @@ class KatalogObat(Base):
     __tablename__ = "katalog_obat"
 
     kode: Mapped[str] = mapped_column(String(40), primary_key=True)
-    nama: Mapped[str] = mapped_column(String(150))
+    nama: Mapped[str] = mapped_column(String(500))

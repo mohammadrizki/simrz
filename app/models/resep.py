@@ -22,7 +22,7 @@ class Resep(Base):
     id_permintaan: Mapped[UUID]
     kunjungan_id: Mapped[int] = mapped_column(ForeignKey("kunjungan.id"))
     penulis_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
-    obat: Mapped[str] = mapped_column(String(150))
+    obat: Mapped[str] = mapped_column(String(500))
     aturan_pakai: Mapped[str] = mapped_column(String(250))
     jumlah: Mapped[int]
     satuan: Mapped[str] = mapped_column(String(40))

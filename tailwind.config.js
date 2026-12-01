@@ -19,6 +19,7 @@ const ui = Object.fromEntries(
 export default {
   content: [
     "./app/templates/**/*.html",
+    "!./app/templates/theme_customizer.html",
     "./frontend/**/*.js",
     "./node_modules/preline/dist/*.js",
   ],

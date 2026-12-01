@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from hashlib import sha256
 from typing import Annotated, Literal
@@ -44,7 +45,7 @@ async def antrean(
 
 @router.post("/katalog-obat", dependencies=[Depends(verify_csrf)])
 async def cari_obat(
-    q: Annotated[str, Form(max_length=150)],
+    q: Annotated[str, Form(max_length=500)],
     user: User = Depends(penulis), db: AsyncSession = Depends(get_db),
 ):
     istilah = q.strip()
@@ -60,6 +61,56 @@ async def cari_obat(
     return JSONResponse([dict(row) for row in hasil], headers={"Cache-Control": "no-store"})
 
 
+_ALIAS_SEDIAAN = {
+    "tab": "tablet", "kaps": "kapsul", "caps": "kapsul", "kap": "kapsul",
+    "syr": "sirup", "syrup": "sirup", "inj": "injeksi", "amp": "ampul",
+}
+
+
+_SEDIAAN = frozenset(("tablet", "kaplet", "kapsul", "sirup", "injeksi", "ampul", "suspensi", "tetes", "salep", "krim"))
+
+
+def kata_obat(teks: str) -> tuple[str, ...]:
+    kata = re.findall(r"\d+(?:[.,]\d+)?|[^\W\d_]+", teks.casefold())
+    return tuple(_ALIAS_SEDIAAN.get(item, item.replace(",", ".")) for item in kata)
+
+
+@router.post("/kunjungan/{kunjungan_id}/stok-obat", dependencies=[Depends(verify_csrf)])
+async def cari_stok_resep(
+    kunjungan_id: int, q: Annotated[str, Form(max_length=500)],
+    user: User = Depends(penulis), db: AsyncSession = Depends(get_db),
+):
+    lokasi_id = await db.scalar(select(Kunjungan.lokasi_id).where(
+        Kunjungan.id == kunjungan_id, Kunjungan.jenis.in_(("rawat_jalan", "igd")),
+        Kunjungan.status == "diperiksa", cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user),
+    ))
+    if lokasi_id is None:
+        raise HTTPException(404, "Kunjungan tidak ditemukan.")
+    istilah = kata_obat(q)
+    hasil = []
+    if istilah and len(istilah[0]) >= 2 and (await layanan_lokasi(db, lokasi_id))["farmasi"]:
+        rows = (await db.execute(
+            select(KatalogObat.kode, KatalogObat.nama, func.lower(StokObat.satuan).label("satuan"))
+            .join(StokObat, StokObat.kode_obat == KatalogObat.kode)
+            .join(UnitLayanan, UnitLayanan.id == StokObat.unit_id)
+            .where(UnitLayanan.lokasi_id == lokasi_id, KatalogObat.nama.icontains(istilah[0], autoescape=True))
+            .distinct().order_by(KatalogObat.nama, KatalogObat.kode, "satuan")
+        )).all()
+        for kode, nama, satuan in rows:
+            kata_nama = kata_obat(nama)
+            kata = set(kata_nama + kata_obat(satuan))
+            tepat = (
+                sorted(item for item in istilah if item not in _SEDIAAN)
+                == sorted(item for item in kata_nama if item not in _SEDIAAN)
+                and all(item in kata for item in istilah if item in _SEDIAAN)
+            )
+            if tepat or all(item in kata or (item.isalpha() and any(k.startswith(item) for k in kata))
+                            for item in istilah):
+                hasil.append({"kode": kode, "nama": nama, "satuan": satuan, "tepat": tepat})
+    hasil.sort(key=lambda item: not item["tepat"])
+    return JSONResponse(hasil[:8], headers={"Cache-Control": "no-store"})
+
+
 def respons_resep(request: Request, resep: Resep, tujuan: str, *, diulang: bool = False):
     if request.headers.get("accept") == "application/json":
         return JSONResponse(
@@ -72,7 +123,7 @@ def respons_resep(request: Request, resep: Resep, tujuan: str, *, diulang: bool 
 @router.post("/kunjungan/{kunjungan_id}/resep", dependencies=[Depends(verify_csrf)])
 async def kirim_resep(
     request: Request, kunjungan_id: int, id_permintaan: Annotated[UUID, Form()],
-    obat: Annotated[str, Form(min_length=1, max_length=150)],
+    obat: Annotated[str, Form(min_length=1, max_length=500)],
     aturan_pakai: Annotated[str, Form(min_length=1, max_length=250)],
     jumlah: Annotated[int, Form(gt=0, le=2147483647)],
     satuan: Annotated[str, Form(min_length=1, max_length=40)],
@@ -86,7 +137,7 @@ async def kirim_resep(
 
 
 class ItemResep(BaseModel):
-    obat: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
+    obat: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     aturan_pakai: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]
     jumlah: Annotated[int, Field(gt=0, le=2147483647)]
     satuan: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]

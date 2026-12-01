@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Masuk — SIMRZ</title>
   <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
+  <script type="module" src="{{ url_for('static_theme', path='applied.js') }}"></script>
 </head>
 <body class="login-workspace antialiased">
   <main class="grid min-h-dvh lg:grid-cols-[2fr_3fr]">
     <div aria-hidden="true" class="login-workspace-panel hidden lg:block"></div>
     <div class="flex items-center justify-center px-5 py-12">
       <section aria-labelledby="login-title" class="w-full max-w-md rounded-3xl border border-ui-line bg-ui-content p-6 shadow-lg sm:p-10">
-        <p class="workspace-brand mb-6 text-xl"><span class="workspace-mark" aria-hidden="true"></span>SIMRZ</p>
+        <div class="workspace-brand mb-6">{% include "partials/logo_simrz.html" %}</div>
         <h1 id="login-title" class="mb-5 text-2xl font-semibold tracking-tight">Masuk</h1>
         {% if galat %}
         <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{{ galat }}</div>

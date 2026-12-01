@@ -226,3 +226,6 @@ __marimo__/
 .Rproj.user/
 .Rproj
 *.Rproj
+
+# Installed frontend dependencies
+node_modules/

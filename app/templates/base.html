@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}SIMRZ — Sistem Informasi Fasilitas Kesehatan{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}">
+  <script type="module" src="{{ url_for('static_theme', path='applied.js') }}"></script>
 </head>
-{% set u = request.state.user %}
+{% set u = preview_user if preview_layout else request.state.user %}
 {% set role = u.role.value if u else '' %}
 {% set klinis = role in ('admin', 'teacher', 'doctor', 'nurse') %}
 {% set loket = role in ('admin', 'registrar') %}
@@ -47,11 +48,11 @@
   </nav>
 {% endmacro %}
 
-<body hx-headers='{"X-CSRF-Token": "{{ request.session.csrf }}"}' class="workspace antialiased">
+<body hx-headers='{"X-CSRF-Token": "{{ request.session.csrf }}"}' class="workspace antialiased"{% if preview_layout %} data-layout-preview{% endif %}>
   <a class="workspace-skip" href="#workspace-main">Lewati ke konten</a>
   <header class="workspace-topbar">
     <div class="workspace-brand-group">
-      <a href="{{ beranda }}" class="workspace-brand"><span class="workspace-mark" aria-hidden="true"></span>SIMRZ</a>
+      <a href="{{ beranda }}" class="workspace-brand">{% include "partials/logo_simrz.html" %}</a>
     </div>
 
     <nav aria-label="Akses cepat" class="workspace-shortcuts">
@@ -70,12 +71,14 @@
         <label class="mb-3 grid gap-1 text-sm font-medium">
           Tema tampilan
           <select id="workspace-theme" class="w-full rounded-lg border border-ui-control-line bg-ui-content px-2 py-1.5">
+            <option value="" disabled hidden>Tema kustom</option>
             {% set tema_aktif = tema_preline(request) %}
             {% for nilai, nama in daftar_tema_preline.items() %}
             <option value="{{ nilai }}"{% if nilai == tema_aktif %} selected{% endif %}>{{ nama }}</option>
             {% endfor %}
           </select>
         </label>
+        <a href="/theme-customizer" class="mb-2 block rounded-md px-2 py-1.5 text-sm font-medium text-ui-on-selection hover:bg-ui-selection">Theme Customizer</a>
         <form action="/logout" method="post">
           <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
           <button type="submit" class="workspace-logout">Keluar</button>
@@ -120,6 +123,8 @@
     <time id="workspace-clock"></time>
   </footer>
 
+  {% if not preview_layout %}
   <script type="module" src="{{ url_for('static', path='js/bundle.js') }}"></script>
+  {% endif %}
 </body>
 </html>

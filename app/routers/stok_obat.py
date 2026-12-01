@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -22,24 +22,42 @@ BATAS_SALDO = 2147483647
 
 @router.get("", response_class=HTMLResponse)
 async def daftar_stok(
-    request: Request, user: User = Depends(petugas_farmasi), db: AsyncSession = Depends(get_db),
+    request: Request,
+    halaman: Annotated[int, Query(ge=1)] = 1,
+    per_halaman: Literal["10", "25", "50", "100", "custom", "all"] = "25",
+    jumlah_kustom: Annotated[int, Query(ge=1)] = 25,
+    user: User = Depends(petugas_farmasi), db: AsyncSession = Depends(get_db),
 ):
     units = (await db.execute(
         select(UnitLayanan, Lokasi.nama).join(Lokasi)
         .where(cakupan.unit_diizinkan(UnitLayanan.id, user)).order_by(Lokasi.nama, UnitLayanan.nama, UnitLayanan.id)
     )).all()
-    stok = (await db.execute(
+    lingkup = cakupan.unit_diizinkan(StokObat.unit_id, user)
+    total = await db.scalar(select(func.count()).select_from(StokObat).where(lingkup))
+    ukuran = (total or 1) if per_halaman == "all" else (
+        jumlah_kustom if per_halaman == "custom" else int(per_halaman)
+    )
+    total_halaman = max(1, (total + ukuran - 1) // ukuran)
+    halaman = min(halaman, total_halaman)
+    offset = (halaman - 1) * ukuran
+    daftar = (
         select(StokObat, KatalogObat.nama, UnitLayanan.nama, Lokasi.nama)
         .join(KatalogObat, KatalogObat.kode == StokObat.kode_obat)
         .join(UnitLayanan, UnitLayanan.id == StokObat.unit_id)
         .join(Lokasi, Lokasi.id == UnitLayanan.lokasi_id)
-        .where(cakupan.unit_diizinkan(StokObat.unit_id, user))
+        .where(lingkup)
         .order_by(Lokasi.nama, UnitLayanan.nama, KatalogObat.nama, StokObat.id)
-    )).all()
+    )
+    if per_halaman != "all":
+        daftar = daftar.offset(offset).limit(min(ukuran, total or 1))
+    stok = (await db.execute(daftar)).all()
     batch_per_stok = {}
     if stok:
+        stok_terlihat = daftar.with_only_columns(StokObat.id)
+        if per_halaman == "all":
+            stok_terlihat = stok_terlihat.order_by(None)
         batches = (await db.scalars(
-            select(BatchStokObat).where(BatchStokObat.stok_id.in_([item.id for item, *_ in stok]))
+            select(BatchStokObat).where(BatchStokObat.stok_id.in_(stok_terlihat))
             .order_by(BatchStokObat.kedaluwarsa, BatchStokObat.id)
         )).all()
         for batch in batches:
@@ -47,7 +65,10 @@ async def daftar_stok(
     return templates.TemplateResponse(
         request=request, name="stok_obat.html",
         context={"active_menu": "farmasi", "units": units, "stok": stok, "id_permintaan": uuid4(),
-                 "batch_per_stok": batch_per_stok, "hari_ini": date.today()},
+                 "batch_per_stok": batch_per_stok, "hari_ini": date.today(),
+                 "total": total, "halaman": halaman, "total_halaman": total_halaman,
+                 "awal": offset + 1 if stok else 0, "akhir": offset + len(stok),
+                 "per_halaman": per_halaman, "jumlah_kustom": jumlah_kustom},
         headers={"Cache-Control": "no-store"},
     )
 
