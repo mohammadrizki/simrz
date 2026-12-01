@@ -8,61 +8,17 @@
 <div class="space-y-4">
   <h1 class="text-xl font-semibold text-ui-text">Antrean Pasien</h1>
   {% if boleh_daftar and unit and penjamin %}
-  <div class="flex flex-wrap items-end gap-3">
-    <label class="grid min-w-0 gap-1 text-sm">
-      Nomor RM/Nama Pasien
-      <input type="search" aria-keyshortcuts="Control+K Meta+K" id="cari-pasien-antrean" name="q" autocomplete="off" placeholder="Ketik nomor RM atau nama"
-        value="{{ pasien_terpilih.no_rm ~ ' · ' ~ pasien_terpilih.nama_lengkap if pasien_terpilih else '' }}"
-        aria-controls="pilihan-pasien" hx-get="/api/cari-pasien" hx-vals='{"tampilan":"pilih"}'
-        hx-trigger="input changed delay:250ms" hx-sync="this:replace" hx-params="q,tampilan" hx-target="#pilihan-pasien"
-        class="min-h-10 w-full rounded-lg border border-ui-control-line px-3 py-2 sm:w-64">
-    </label>
+  <div class="flex flex-wrap items-start gap-3">
+    {% with pencarian_antrean=true %}
+      {% include "partials/pencarian_pasien_global.html" %}
+    {% endwith %}
     <a id="buka-pasien-baru" href="/pendaftaran" aria-controls="tray-pasien-baru"
-      class="shrink-0 p-2 text-sm font-medium text-ui-on-selection hover:underline">+ Pasien Baru</a>
+      class="shrink-0 p-2 text-sm font-medium text-ui-on-selection hover:underline">+ Daftarkan Pasien Baru</a>
   </div>
   {% else %}
   {% include "partials/pencarian_pasien_global.html" %}
   {% endif %}
-  <div id="antrean-sidebar-mobile"></div>
-  {% include "partials/filter_posisi_antrean.html" %}
-  {% if lokasi|length > 1 %}
-  <nav aria-label="Lokasi antrean" class="flex flex-wrap gap-3 text-sm">
-    {% set params = {} %}
-    {% if tahap %}{% set params = dict(params, tahap=tahap) %}{% endif %}
-    {% if posisi %}{% set params = dict(params, posisi=posisi) %}{% endif %}
-    {% if pekerjaan %}{% set params = dict(params, pekerjaan=pekerjaan) %}{% endif %}
-    <a href="/rawat-jalan{% if params %}?{{ params|urlencode }}{% endif %}" {% if lokasi_id is none %}aria-current="page"{% endif %} class="text-ui-on-selection">Semua lokasi</a>
-    {% for item in lokasi %}
-    <a href="/rawat-jalan?{{ dict(params, lokasi_id=item.id)|urlencode }}" {% if lokasi_id == item.id %}aria-current="page"{% endif %} class="text-ui-on-selection">{{ item.nama }}</a>
-    {% endfor %}
-  </nav>
-  {% endif %}
   {% if boleh_daftar and unit and penjamin %}
-  <p id="status-kunjungan" role="status" class="text-sm font-medium text-ui-on-selection empty:hidden"></p>
-  <p id="status-pasien-baru" role="status" class="text-sm font-medium text-ui-on-selection empty:hidden"></p>
-  {% elif boleh_daftar %}
-  <p class="text-sm text-ui-muted">Tambahkan unit layanan dan penjamin di Master Fasilitas untuk membuka pendaftaran.</p>
-  {% endif %}
-  <p id="status-aksi-antrean" role="status" class="text-sm font-medium text-ui-on-selection empty:hidden"></p>
-  <p id="galat-aksi-antrean" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
-  {% include "partials/tabel_antrean.html" %}
-</div>
-{% endblock %}
-
-{% block right_sidebar %}
-<aside id="antrean-sidebar" class="workspace-right-sidebar" aria-label="Tindakan pasien">
-  {% if boleh_periksa or boleh_daftar %}
-  <section id="panel-pindah-antrean" class="patient-panel" aria-labelledby="judul-pindah-antrean" hidden>
-    <header class="flex items-center justify-between gap-3 border-b border-ui-line px-5 py-4">
-      <h2 id="judul-pindah-antrean" class="text-base font-semibold" tabindex="-1">Pindahkan pasien</h2>
-    </header>
-    <div id="isi-pindah-antrean" class="space-y-3 p-5 text-sm"></div>
-    <p id="galat-pindah-antrean" role="alert" class="mx-5 mb-5 rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
-  </section>
-  {% endif %}
-  {% if boleh_daftar and unit and penjamin %}
-  {% include "partials/hasil_cari_antrean.html" %}
-  {% include "partials/tray_pasien_baru.html" %}
   <section id="panel-daftar-kunjungan" class="patient-panel" aria-labelledby="judul-daftar-kunjungan"{% if not pasien_terpilih %} hidden{% endif %}>
     <div class="flex items-center justify-between gap-3 border-b border-ui-line px-5 py-4">
       <h2 id="judul-daftar-kunjungan" class="text-base font-semibold">Daftarkan kunjungan</h2>
@@ -114,6 +70,46 @@
       <p id="galat-kunjungan" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
     </form>
   </section>
+  {% endif %}
+  <div id="antrean-sidebar-mobile"></div>
+  {% include "partials/filter_posisi_antrean.html" %}
+  {% if lokasi|length > 1 %}
+  <nav aria-label="Lokasi antrean" class="flex flex-wrap gap-3 text-sm">
+    {% set params = {} %}
+    {% if tahap %}{% set params = dict(params, tahap=tahap) %}{% endif %}
+    {% if posisi %}{% set params = dict(params, posisi=posisi) %}{% endif %}
+    {% if pekerjaan %}{% set params = dict(params, pekerjaan=pekerjaan) %}{% endif %}
+    <a href="/rawat-jalan{% if params %}?{{ params|urlencode }}{% endif %}" {% if lokasi_id is none %}aria-current="page"{% endif %} class="text-ui-on-selection">Semua lokasi</a>
+    {% for item in lokasi %}
+    <a href="/rawat-jalan?{{ dict(params, lokasi_id=item.id)|urlencode }}" {% if lokasi_id == item.id %}aria-current="page"{% endif %} class="text-ui-on-selection">{{ item.nama }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  {% if boleh_daftar and unit and penjamin %}
+  <p id="status-kunjungan" role="status" class="text-sm font-medium text-ui-on-selection empty:hidden"></p>
+  <p id="status-pasien-baru" role="status" class="text-sm font-medium text-ui-on-selection empty:hidden"></p>
+  {% elif boleh_daftar %}
+  <p class="text-sm text-ui-muted">Tambahkan unit layanan dan penjamin di Master Fasilitas untuk membuka pendaftaran.</p>
+  {% endif %}
+  <p id="status-aksi-antrean" role="status" class="text-sm font-medium text-ui-on-selection empty:hidden"></p>
+  <p id="galat-aksi-antrean" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
+  {% include "partials/tabel_antrean.html" %}
+</div>
+{% endblock %}
+
+{% block right_sidebar %}
+<aside id="antrean-sidebar" class="workspace-right-sidebar" aria-label="Tindakan pasien">
+  {% if boleh_periksa or boleh_daftar %}
+  <section id="panel-pindah-antrean" class="patient-panel" aria-labelledby="judul-pindah-antrean" hidden>
+    <header class="flex items-center justify-between gap-3 border-b border-ui-line px-5 py-4">
+      <h2 id="judul-pindah-antrean" class="text-base font-semibold" tabindex="-1">Pindahkan pasien</h2>
+    </header>
+    <div id="isi-pindah-antrean" class="space-y-3 p-5 text-sm"></div>
+    <p id="galat-pindah-antrean" role="alert" class="mx-5 mb-5 rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
+  </section>
+  {% endif %}
+  {% if boleh_daftar and unit and penjamin %}
+  {% include "partials/tray_pasien_baru.html" %}
 {% endif %}
 </aside>
 {% if boleh_daftar and unit and penjamin %}

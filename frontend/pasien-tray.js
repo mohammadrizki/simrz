@@ -34,7 +34,7 @@ const daftarKunjungan = document.getElementById('daftarkan-kunjungan');
 const status = document.getElementById('status-pasien-baru');
 
 const sidebar = document.getElementById('antrean-sidebar');
-const trayCari = document.getElementById('tray-cari-pasien');
+const hasilPencarian = document.getElementById('pilihan-pasien');
 const tray = document.getElementById('tray-pasien-baru');
 const panelKunjungan = document.getElementById('panel-daftar-kunjungan');
 const buka = document.getElementById('buka-pasien-baru');
@@ -49,7 +49,8 @@ function pilihPasien(noRM, nama) {
   pencarian.value = `${noRM} · ${nama}`;
   document.getElementById('identitas-pendaftaran').textContent = `${nama} · No. RM ${noRM}`;
   daftarKunjungan.disabled = false;
-  tampilkanPanel(panelKunjungan);
+  tutupHasilPencarian();
+  panelKunjungan.hidden = false;
   document.getElementById('layanan-pendaftaran').focus();
 }
 
@@ -67,44 +68,65 @@ if (sidebar) {
   desktop.addEventListener('change', aturPosisiPanel);
 }
 
-if (trayCari) {
-  const hasilPencarian = document.getElementById('pilihan-pasien');
+function tutupHasilPencarian() {
+  window.htmx?.trigger(pencarian, 'htmx:abort');
+  hasilPencarian.hidden = true;
+  hasilPencarian.replaceChildren();
+}
+
+if (hasilPencarian) {
+  const areaPencarian = document.getElementById('pencarian-antrean');
   const form = document.getElementById('form-pasien-tray');
   const galat = document.getElementById('galat-pasien-baru');
   const simpan = form.querySelector('button[type="submit"]');
 
   pencarian.addEventListener('input', () => {
-    window.htmx?.trigger(pencarian, 'htmx:abort');
+    tutupHasilPencarian();
+    hasilPencarian.hidden = !pencarian.value.trim();
     nomorRM.value = '';
     daftarKunjungan.disabled = true;
+    panelKunjungan.hidden = true;
     status.textContent = '';
-    const kataKunci = pencarian.value.trim();
-    hasilPencarian.textContent = kataKunci ? 'Mencari pasien…' : '';
-    tampilkanPanel(kataKunci ? trayCari : null, trayCari.hidden);
   });
-  pencarian.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') event.preventDefault();
-    if (event.key === 'ArrowDown' && !trayCari.hidden && !document.getElementById('workspace-right-content').hidden) {
-      const hasilPertama = hasilPencarian.querySelector('[data-pilih-rm]');
-      if (hasilPertama) {
+  pencarian.addEventListener('htmx:beforeRequest', (event) => {
+    if (hasilPencarian.hidden) event.preventDefault();
+  });
+  areaPencarian.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !hasilPencarian.hidden) {
+      event.preventDefault();
+      pencarian.focus();
+      tutupHasilPencarian();
+    }
+    if (event.key === 'ArrowDown' && event.target === pencarian) {
+      const hasilPertama = hasilPencarian.querySelector('[data-pilih-rm], [data-buka-pasien-baru]');
+      if (!hasilPencarian.hidden && hasilPertama) {
         event.preventDefault();
         hasilPertama.focus();
       }
     }
   });
-  trayCari.addEventListener('click', (event) => {
+  document.addEventListener('click', (event) => {
+    if (!areaPencarian.contains(event.target)) tutupHasilPencarian();
+  });
+  hasilPencarian.addEventListener('click', (event) => {
+    if (event.target.closest('[data-buka-pasien-baru]')) {
+      bukaPendaftaran(event);
+      return;
+    }
     const hasil = event.target.closest('[data-pilih-rm]');
-    if (hasil) pilihPasien(hasil.dataset.pilihRm, hasil.dataset.pilihNama);
+    if (hasil && !pencarian.readOnly) pilihPasien(hasil.dataset.pilihRm, hasil.dataset.pilihNama);
   });
 
-  buka.addEventListener('click', (event) => {
+  function bukaPendaftaran(event) {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     if (pencarian.readOnly) return;
+    tutupHasilPencarian();
     galat.hidden = true;
     tampilkanPanel(tray);
     (form.elements.nama_lengkap.disabled ? form.elements.dasar_identitas : form.elements.nama_lengkap).focus();
-  });
+  }
+  buka.addEventListener('click', bukaPendaftaran);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (simpan.disabled) return;
@@ -124,6 +146,7 @@ if (trayCari) {
       const hasil = await respons.json();
       if (!respons.ok) throw new Error(typeof hasil.detail === 'string' ? hasil.detail : 'Periksa kembali data pasien.');
       form.reset();
+      tray.hidden = true;
       pilihPasien(hasil.no_rm, hasil.nama_lengkap);
       status.textContent = `${hasil.nama_lengkap} tersimpan · No. RM ${hasil.no_rm}`;
     } catch (error) {
@@ -179,7 +202,7 @@ if (formKunjungan) {
         nomorRM.value = '';
         pencarian.value = '';
         status.textContent = '';
-        tampilkanPanel(null);
+        panelKunjungan.hidden = true;
       }
       percobaan = undefined;
       const tautan = document.createElement('a');

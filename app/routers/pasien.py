@@ -533,9 +533,8 @@ async def api_cari_pasien(
         kriteria = [
             Pasien.no_rm.icontains(keyword, autoescape=True),
             Pasien.nama_lengkap.icontains(keyword, autoescape=True),
+            Pasien.nik.icontains(keyword, autoescape=True),
         ]
-        if not pilih:
-            kriteria.append(Pasien.nik.icontains(keyword, autoescape=True))
         hasil = (await db.scalars(
             select(Pasien)
             .where(or_(*kriteria), cakupan.pasien_diizinkan(Pasien.id, user))
@@ -545,8 +544,8 @@ async def api_cari_pasien(
 
     return templates.TemplateResponse(
         request=request,
-        name="partials/pilihan_pasien.html" if pilih else "partials/hasil_cari_pasien.html",
-        context={"q": keyword, "hasil": hasil},
+        name="partials/hasil_cari_pasien.html",
+        context={"q": keyword, "hasil": hasil, "pilih": pilih},
         headers={"Cache-Control": "no-store"},
     )
 

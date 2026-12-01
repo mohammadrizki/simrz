@@ -2,25 +2,30 @@
 {% set role = request.state.user.role.value %}
 {% set loket = role == 'registrar' %}
 <div class="absolute left-0 right-0 mt-1.5 bg-white border border-gray-200 rounded-xl shadow-lg z-50 overflow-hidden">
-  <div class="px-3.5 py-2 bg-gray-50 border-b border-gray-100 flex justify-between items-center">
-    <span class="text-[11px] font-semibold text-gray-500">Hasil Pencarian ("{{ q }}")</span>
-    <span class="text-[11px] text-gray-400">{{ hasil|length }} ditemukan</span>
+  <div class="px-3.5 py-2 bg-gray-50 border-b border-gray-100 flex justify-between items-center gap-2">
+    <span class="text-[11px] font-semibold text-gray-500 break-all">Hasil Pencarian ("{{ q }}")</span>
+    <span class="shrink-0 text-[11px] text-gray-600">{{ hasil|length }} ditemukan</span>
   </div>
 
   {% if hasil %}
   <ul class="divide-y divide-gray-100 max-h-72 overflow-y-auto">
     {% for p in hasil %}
     <li>
-      <a href="/pasien/{{ p.id }}" class="flex items-center justify-between px-4 py-2.5 hover:bg-blue-50 transition-colors">
-        <div>
-          <div class="flex items-center gap-x-2">
+      {% set kelas_baris = 'flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-blue-50 transition-colors' %}
+      {% if pilih %}
+      <button type="button" data-pilih-rm="{{ p.no_rm }}" data-pilih-nama="{{ p.nama_lengkap }}" class="{{ kelas_baris }}">
+      {% else %}
+      <a href="/pasien/{{ p.id }}" class="{{ kelas_baris }}">
+      {% endif %}
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-x-2">
             <span class="text-xs font-bold text-blue-600">{{ p.no_rm }}</span>
-            <span class="text-sm font-semibold text-gray-900">{{ p.nama_lengkap }}</span>
+            <span class="text-sm font-semibold text-gray-900 break-words">{{ p.nama_lengkap }}</span>
           </div>
           <p class="text-[11px] text-gray-500 mt-0.5">NIK: {{ p.nik or 'Tidak tercatat' }}</p>
         </div>
-        <span class="text-xs font-medium text-blue-600">Buka pasien</span>
-      </a>
+        <span class="shrink-0 text-xs font-medium text-blue-600">{{ 'Pilih pasien' if pilih else 'Buka pasien' }}</span>
+      {% if pilih %}</button>{% else %}</a>{% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -28,7 +33,7 @@
   <div class="p-4 text-center">
     <p class="text-xs text-gray-500 mb-2">Pasien dengan kata kunci "{{ q }}" tidak ditemukan.</p>
     {% if loket or role == 'admin' %}
-    <a href="/pendaftaran" class="inline-flex items-center gap-x-1 text-xs font-semibold text-blue-600 hover:underline">
+    <a href="/pendaftaran"{% if pilih %} data-buka-pasien-baru{% endif %} class="inline-flex items-center gap-x-1 text-xs font-semibold text-blue-600 hover:underline">
       + Daftarkan Pasien Baru
     </a>
     {% endif %}

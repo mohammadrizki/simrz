@@ -665,16 +665,18 @@ def test_pasien_baru_tray_reuses_registration_and_returns_rm(env):
     assert "<title>Antrean Pasien" in page and ">Antrean Pasien</h1>" in page
     nav = page.split('class="workspace-sidebar"', 1)[1].split("</aside>", 1)[0]
     assert nav.index('href="/rawat-jalan"') < nav.index('href="/pendaftaran"')
-    assert "Nomor RM/Nama Pasien" in page and 'id="tray-cari-pasien"' in page
+    assert 'placeholder="Cari No. RM / NIK / nama"' in page
+    assert "+ Daftarkan Pasien Baru" in page
+    assert 'id="tray-cari-pasien"' not in page
     assert 'id="cari-pasien-antrean"' in page
     assert 'id="global-patient-search"' not in page
     assert 'hx-target="#pilihan-pasien"' in page
-    assert '<section id="tray-cari-pasien" class="patient-panel" aria-labelledby="judul-cari-pasien" hidden>' in page
     assert 'id="tray-pasien-baru"' in page and 'id="antrean-no-rm"' in page
     main, sidebar = page.split('<aside id="antrean-sidebar" class="workspace-right-sidebar"', 1)
     assert 'id="cari-pasien-antrean"' in main and 'id="tabel-antrean"' in main
-    assert 'id="form-daftar-kunjungan"' not in main
-    assert 'id="form-daftar-kunjungan"' in sidebar and 'id="form-pasien-tray"' in sidebar
+    assert 'id="pilihan-pasien"' in main and 'id="form-daftar-kunjungan"' in main
+    assert 'id="pilihan-pasien"' not in sidebar and 'id="form-daftar-kunjungan"' not in sidebar
+    assert 'id="form-pasien-tray"' in sidebar
     token = csrf_of(loket, "/rawat-jalan")
     headers = {"Accept": "application/json"}
     form = {"csrf_token": token, "nama_lengkap": "  Pasien Tray  ", "nik": "1234567890123456", **DATA_SOSIAL}
@@ -814,7 +816,7 @@ def test_daftar_rawat_darurat_memakai_unit_igd_dan_penjamin(env, monkeypatch):
 
 
 
-def test_antrean_tray_searches_patient_master_by_number_and_name(env):
+def test_antrean_searches_patient_master_by_number_nik_and_name(env):
     c = client()
     login(c, "loket")
     history_patient = env["p1"]
@@ -825,7 +827,21 @@ def test_antrean_tray_searches_patient_master_by_number_and_name(env):
         assert 'data-pilih-rm="RM-000001"' in response.text
         assert 'data-pilih-nama="Budi Santoso"' in response.text
         assert f'href="/pasien/{history_patient}"' not in response.text
-    assert "Pasien tidak ditemukan" in c.get(url, params={"q": "%", "tampilan": "pilih"}).text
+    nik = "1234567890123456"
+    daftar = c.post("/pendaftaran", data={
+        "csrf_token": csrf_of(c, "/rawat-jalan"),
+        "nama_lengkap": "Pasien Uji NIK", "nik": nik, **DATA_SOSIAL,
+    }, headers={"Accept": "application/json"})
+    assert daftar.status_code == 201
+    by_nik = c.get(url, params={"q": nik, "tampilan": "pilih"})
+    assert 'data-pilih-nama="Pasien Uji NIK"' in by_nik.text
+    assert f"NIK: {nik}" in by_nik.text
+    assert "Hasil Pencarian" in by_nik.text and "1 ditemukan" in by_nik.text
+    kosong = c.get(url, params={"q": "%", "tampilan": "pilih"}).text
+    assert "0 ditemukan" in kosong and "tidak ditemukan" in kosong
+    assert 'href="/pendaftaran" data-buka-pasien-baru' in kosong
+    assert kosong.index("tidak ditemukan") < kosong.index("+ Daftarkan Pasien Baru")
+    assert "data-buka-pasien-baru" not in by_nik.text
     prefilled = c.get("/rawat-jalan?no_rm=RM-000001").text
     assert 'name="no_rm" value="RM-000001"' in prefilled and "RM-000001 · Budi Santoso" in prefilled
     clinician = client()
