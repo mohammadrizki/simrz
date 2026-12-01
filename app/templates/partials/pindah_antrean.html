@@ -1,0 +1,23 @@
+<p class="font-semibold">{{ pasien.nama_lengkap }} · No. RM {{ pasien.no_rm }}</p>
+<p>Posisi asal <strong data-posisi-asal>{{ ward.nama }} · {{ bed.kode }}</strong></p>
+{% if tempat_tersedia %}
+<form action="/rawat-inap/admisi/{{ visit.id }}/pindah" method="post" class="grid gap-3">
+  <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+  <input type="hidden" name="perpindahan_terakhir" value="{{ perpindahan_terakhir }}">
+  <label class="grid gap-1">Bangsal dan tempat tidur tujuan
+    <select name="tempat_tidur_id" required class="rounded-lg border border-ui-control-line p-2">
+      <option value="">Pilih tempat tidur</option>
+      {% for tujuan, bangsal in tempat_tersedia %}
+      <option value="{{ tujuan.id }}">{{ bangsal }} · {{ tujuan.kode }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="grid gap-1">Alasan perpindahan
+    <textarea name="alasan" required maxlength="250" rows="3" class="rounded-lg border border-ui-control-line p-2"></textarea>
+  </label>
+  <p data-ringkasan-pindah aria-live="polite" class="font-semibold" hidden></p>
+  <button class="rounded-lg bg-ui-action px-3 py-2 font-semibold text-ui-on-action hover:bg-ui-action-hover disabled:opacity-60" type="submit">Konfirmasi perpindahan</button>
+</form>
+{% else %}
+<p>Tidak ada tempat tidur lain yang tersedia dalam cakupan Anda di lokasi ini.</p>
+{% endif %}

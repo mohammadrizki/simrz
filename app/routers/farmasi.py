@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models import BatchStokObat, KatalogObat, Kunjungan, Lokasi, MutasiStokObat, Pasien, Resep, Role, StokObat, TelaahResep, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.services import cakupan_petugas as cakupan
+from app.services.profil_fasilitas import layanan_lokasi
 from app.services.workflow import log
 from app.templating import templates
 
@@ -116,13 +117,11 @@ async def simpan_resep(
     request: Request, db: AsyncSession, user: User, kunjungan_id: int,
     item: list[tuple[UUID, ItemResep]], *, batch: bool = False,
 ):
-    if not await cakupan.kunjungan_diizinkan(db, user, kunjungan_id):
-        raise HTTPException(404, "Kunjungan tidak ditemukan.")
     visit = (await db.execute(
         update(Kunjungan)
-        .where(Kunjungan.id == kunjungan_id, Kunjungan.jenis == "rawat_jalan",
+        .where(Kunjungan.id == kunjungan_id, Kunjungan.jenis.in_(("rawat_jalan", "igd")),
                cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
-        .values(status=Kunjungan.status).returning(Kunjungan.pasien_id, Kunjungan.status)
+        .values(status=Kunjungan.status).returning(Kunjungan.pasien_id, Kunjungan.status, Kunjungan.lokasi_id)
     )).one_or_none()
     if visit is None:
         raise HTTPException(404, "Kunjungan tidak ditemukan.")
@@ -142,6 +141,8 @@ async def simpan_resep(
         return [sebelumnya[id_item] for id_item in ids], tujuan, True
     if visit.status != "diperiksa":
         raise HTTPException(409, "Resep hanya dapat dikirim saat kunjungan diperiksa.")
+    if not (await layanan_lokasi(db, visit.lokasi_id))["farmasi"]:
+        raise HTTPException(409, "Farmasi nonaktif untuk resep baru di lokasi kunjungan.")
     resep = [Resep(id_permintaan=id_item, kunjungan_id=kunjungan_id, penulis_id=user.id, **obat.model_dump())
              for id_item, obat in item]
     db.add_all(resep)

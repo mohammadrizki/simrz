@@ -1,13 +1,12 @@
-<dialog id="tray-pasien-baru" class="patient-tray" aria-labelledby="judul-pasien-baru">
-  <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+<section id="tray-pasien-baru" class="patient-panel" aria-labelledby="judul-pasien-baru" hidden>
+  <div class="flex items-center justify-between gap-3 border-b border-ui-line px-5 py-4">
     <h2 id="judul-pasien-baru" class="text-lg font-semibold">Pasien baru</h2>
-    <button type="button" id="tutup-pasien-baru" aria-label="Tutup pendaftaran pasien" class="workspace-button text-xl">×</button>
   </div>
 
   <form method="post" action="/pendaftaran" data-identitas-pasien id="form-pasien-tray" class="space-y-4 p-5">
     <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
     {% include "partials/field_identitas_pasien.html" %}
     <p id="galat-pasien-baru" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
-    <button type="submit" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">Simpan pasien</button>
+    <button type="submit" class="rounded-lg bg-ui-action px-3 py-2 text-sm font-semibold text-ui-on-action hover:bg-ui-action-hover disabled:opacity-60">Simpan pasien</button>
   </form>
-</dialog>
+</section>

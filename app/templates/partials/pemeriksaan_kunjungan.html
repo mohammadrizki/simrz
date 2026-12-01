@@ -20,7 +20,7 @@
 
 <section id="tanda-vital" aria-labelledby="judul-vital" class="scroll-mt-20 rounded-xl border border-slate-200 bg-white">
   <h2 id="judul-vital" class="px-4 py-3 font-semibold">Tanda vital</h2>
-  {% if boleh_tulis or edit_vital %}
+  {% if boleh_tulis_vital or edit_vital %}
   <details class="border-t border-slate-200 px-4 py-3"{% if edit_vital %} open{% endif %}>
     <summary class="cursor-pointer text-sm font-semibold text-teal-800">{{ 'Koreksi tanda vital #' ~ edit_vital.id if edit_vital else 'Catat tanda vital' }}</summary>
     {% if kunjungan_selesai %}

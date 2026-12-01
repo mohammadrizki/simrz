@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -12,6 +12,7 @@ from app.database import get_db, settings
 from app.models import AksesUnitPetugas, Lokasi, Organisasi, Penjamin, PenempatanDokter, Role, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.services.cakupan_petugas import PERAN_PETUGAS_UNIT
+from app.services.profil_fasilitas import LAYANAN_BAWAAN, LAYANAN_OPSIONAL, PROFIL, Profil, layanan_efektif
 from app.services.workflow import log
 from app.templating import templates
 
@@ -53,6 +54,9 @@ async def halaman_fasilitas(request: Request, db: AsyncSession = Depends(get_db)
     return templates.TemplateResponse(request=request, name="fasilitas.html", context={
         "active_menu": "fasilitas",
         "organisasi": organisasi,
+        "profil_fasilitas": PROFIL, "layanan_opsional": LAYANAN_OPSIONAL,
+        "layanan_bawaan": LAYANAN_BAWAAN[organisasi.profil],
+        "layanan_per_lokasi": {item.id: layanan_efektif(organisasi.profil, item) for item in lokasi},
         "lokasi": lokasi,
         "unit": unit,
         "penjamin": penjamin,
@@ -88,6 +92,34 @@ async def ubah_organisasi(
     return await simpan_master(db, request, user, organisasi, "update")
 
 
+@router.post("/profil", dependencies=[Depends(verify_csrf)])
+async def ubah_profil(
+    request: Request, profil: Annotated[Profil, Form()],
+    user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    organisasi = await db.get(Organisasi, 1)
+    organisasi.profil = profil
+    return await simpan_master(db, request, user, organisasi, f"profil:{profil}")
+
+
+StatusLayanan = Annotated[Literal["bawaan", "aktif", "nonaktif"], Form()]
+NILAI_LAYANAN = {"bawaan": None, "aktif": True, "nonaktif": False}
+
+
+@router.post("/lokasi/{lokasi_id}/layanan", dependencies=[Depends(verify_csrf)])
+async def ubah_layanan_lokasi(
+    request: Request, lokasi_id: int, laboratorium: StatusLayanan, radiologi: StatusLayanan, farmasi: StatusLayanan,
+    user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    lokasi = await db.get(Lokasi, lokasi_id)
+    if lokasi is None:
+        raise HTTPException(404, "Lokasi tidak ditemukan.")
+    lokasi.aktif_laboratorium = NILAI_LAYANAN[laboratorium]
+    lokasi.aktif_radiologi = NILAI_LAYANAN[radiologi]
+    lokasi.aktif_farmasi = NILAI_LAYANAN[farmasi]
+    return await simpan_master(db, request, user, lokasi, "atur_layanan")
+
+
 @router.post("/lokasi", dependencies=[Depends(verify_csrf)])
 async def tambah_lokasi(
     request: Request, kode: Kode, nama: Nama, user: User = Depends(ADMIN),
@@ -100,11 +132,12 @@ async def tambah_lokasi(
 @router.post("/unit", dependencies=[Depends(verify_csrf)])
 async def tambah_unit(
     request: Request, lokasi_id: Annotated[int, Form(gt=0)], kode: Kode, nama: Nama,
+    jenis: Literal["rawat_jalan", "igd"] = Form("rawat_jalan"),
     user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
 ):
     if await db.get(Lokasi, lokasi_id) is None:
         raise HTTPException(404, "Lokasi tidak ditemukan.")
-    unit = UnitLayanan(lokasi_id=lokasi_id, kode=kode.upper(), nama=nama)
+    unit = UnitLayanan(lokasi_id=lokasi_id, kode=kode.upper(), nama=nama, jenis=jenis)
     return await simpan_master(db, request, user, unit)
 
 

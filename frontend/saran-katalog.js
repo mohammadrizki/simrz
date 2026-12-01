@@ -1,6 +1,8 @@
-for (const wrapper of document.querySelectorAll('[data-katalog-obat]')) {
-  const input = wrapper.querySelector('input');
-  const pilihan = wrapper.querySelector('[data-pilihan-obat]');
+for (const wrapper of document.querySelectorAll('[data-katalog]')) {
+  const input = wrapper.querySelector('[data-cari-katalog]');
+  const jenis = input.form.elements.jenis;
+  const kodeTerpilih = wrapper.querySelector('[data-kode-katalog]');
+  const pilihan = wrapper.querySelector('[data-pilihan-katalog]');
   const token = input.form.elements.csrf_token.value;
   let timer;
   let pencarian;
@@ -14,16 +16,20 @@ for (const wrapper of document.querySelectorAll('[data-katalog-obat]')) {
 
   input.addEventListener('input', () => {
     bersihkan();
+    if (kodeTerpilih) kodeTerpilih.value = '';
     const q = input.value.trim();
-    if (q.length < 2) return;
+    const layanan = jenis?.value;
+    if (q.length < 2 || (jenis && !layanan)) return;
+    const body = new URLSearchParams({ q });
+    if (layanan) body.set('jenis', layanan);
     const controller = new AbortController();
     pencarian = controller;
     timer = setTimeout(async () => {
       try {
-        const response = await fetch('/farmasi/katalog-obat', {
+        const response = await fetch(wrapper.dataset.katalog, {
           method: 'POST',
           headers: { 'X-CSRF-Token': token },
-          body: new URLSearchParams({ q }),
+          body,
           signal: controller.signal,
         });
         if (!response.ok) return;
@@ -38,6 +44,7 @@ for (const wrapper of document.querySelectorAll('[data-katalog-obat]')) {
           tombol.addEventListener('click', () => {
             input.value = nama;
             input.dispatchEvent(new Event('input'));
+            if (kodeTerpilih) kodeTerpilih.value = kode;
             bersihkan();
             input.focus();
           });
@@ -60,6 +67,10 @@ for (const wrapper of document.querySelectorAll('[data-katalog-obat]')) {
       bersihkan();
       input.focus();
     }
+  });
+  jenis?.addEventListener('change', () => {
+    if (kodeTerpilih?.value) input.value = '';
+    input.dispatchEvent(new Event('input'));
   });
   input.addEventListener('reset-katalog-obat', bersihkan);
 }

@@ -12,12 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_user, verify_csrf
 from app.database import get_db
-from app.models import CatatanSOAP, Diagnosis, KatalogICD, Kunjungan, Lokasi, Pasien, PenempatanDokter, PermintaanPenunjang, Resep, Role, TandaVital, TautanIdentitas, TelaahResep, TinjauanDuplikat, Triase, User
-from app.routers import farmasi, penunjang, rawat_jalan
+from app.models import AdmisiRawatInap, AmendemenHasilPenunjang, CatatanSOAP, Diagnosis, KatalogICD, Kunjungan, Lokasi, MutasiStokObat, Pasien, PenempatanDokter, PermintaanPenunjang, Resep, ReturObat, Role, TandaVital, TautanIdentitas, TelaahResep, TinjauanDuplikat, Triase, UnitLayanan, User
+from app.routers import farmasi, penunjang, rawat_inap, rawat_jalan
 from app.services import cakupan_petugas as cakupan
+from app.services.profil_fasilitas import layanan_lokasi
 from app.services import identitas_pasien, konsolidasi_pasien, pemeriksaan
 from app.services.fasilitas import dokter_aktif_per_unit
-from app.services.kunjungan import cppt_pertama, kronologi, mulai_periksa_tercatat
+from app.services.kunjungan import cppt_pertama, kronologi, mulai_periksa_tercatat, triase_pertama
 from app.services.workflow import log
 from app.templating import templates
 from app.utils.tiptap_renderer import render_tiptap_node
@@ -88,23 +89,36 @@ async def tampilkan_pasien(
         select(Kunjungan, Lokasi.nama.label("lokasi"), User.nama_lengkap.label("dokter"))
         .join(Lokasi, Lokasi.id == Kunjungan.lokasi_id)
         .outerjoin(User, User.id == Kunjungan.dokter_id)
-        .where(Kunjungan.pasien_id == pasien_id, Kunjungan.jenis == "rawat_jalan",
+        .where(Kunjungan.pasien_id == pasien_id, Kunjungan.jenis.in_(("rawat_jalan", "igd", "rawat_inap")),
                cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
         .order_by(Kunjungan.masuk_at.desc(), Kunjungan.id.desc())
     )).all()
     terpilih = next((row for row in riwayat if row.Kunjungan.id == kunjungan_id), None)
     if kunjungan_id is not None and terpilih is None:
-        raise HTTPException(404, "Kunjungan rawat jalan tidak ditemukan untuk pasien ini.")
+        raise HTTPException(404, "Kunjungan tidak ditemukan untuk pasien ini.")
 
+    riwayat_inap = (await db.execute(
+        rawat_inap.data_admisi(user).where(AdmisiRawatInap.pasien_id == pasien_id)
+        .order_by(Kunjungan.masuk_at.desc(), Kunjungan.id.desc())
+    )).all()
     aktif = [row for row in riwayat if row.Kunjungan.status in rawat_jalan.STATUS_AKTIF]
     boleh_baca = user.role in rawat_jalan.PERAN_KLINIS
     kunjungan_aktif = terpilih is not None and terpilih.Kunjungan.status in rawat_jalan.STATUS_AKTIF
-    boleh_tulis = kunjungan_aktif and boleh_baca
+    kunjungan_igd = terpilih is not None and terpilih.Kunjungan.jenis == "igd"
+    kunjungan_inap = terpilih is not None and terpilih.Kunjungan.jenis == "rawat_inap"
+    boleh_tulis_triase = kunjungan_igd and kunjungan_aktif and boleh_baca
+    boleh_tulis_vital = kunjungan_aktif and boleh_baca
+    boleh_tulis = boleh_tulis_vital and (not kunjungan_igd or terpilih.Kunjungan.status == "diperiksa")
     kunjungan_selesai = terpilih is not None and terpilih.Kunjungan.status == "selesai"
     boleh_koreksi = boleh_baca and (kunjungan_aktif or kunjungan_selesai)
     boleh_daftar = user.role in (Role.REGISTRAR, Role.ADMIN)
+    boleh_admisi = boleh_daftar and not any(admisi.selesai_at is None for admisi, *_ in riwayat_inap) and bool(
+        await db.scalar(select(UnitLayanan.id).where(
+            UnitLayanan.jenis == "rawat_inap", cakupan.unit_diizinkan(UnitLayanan.id, user),
+        ).limit(1))
+    )
     kandidat_dpjp = []
-    boleh_kelola_dpjp = boleh_daftar and kunjungan_aktif and terpilih.Kunjungan.unit_layanan_id is not None
+    boleh_kelola_dpjp = boleh_daftar and not (kunjungan_igd or kunjungan_inap) and kunjungan_aktif and terpilih.Kunjungan.unit_layanan_id is not None
     if boleh_kelola_dpjp:
         kandidat_dpjp = (await db.execute(
             dokter_aktif_per_unit()
@@ -131,6 +145,7 @@ async def tampilkan_pasien(
         for bagian in ("catatan_soap", "tanda_vital", "diagnosis"):
             await log(db, user, "view", bagian, None, pasien_id, ip)
     permintaan_penunjang = []
+    amendemen_penunjang = {}
     if terpilih and boleh_baca:
         permintaan_penunjang = (await db.execute(
             select(PermintaanPenunjang, User.nama_lengkap)
@@ -138,6 +153,12 @@ async def tampilkan_pasien(
             .where(PermintaanPenunjang.kunjungan_id == kunjungan_id)
             .order_by(PermintaanPenunjang.id.desc())
         )).all()
+        if permintaan_penunjang:
+            riwayat = await db.execute(penunjang.kueri_amendemen().where(
+                AmendemenHasilPenunjang.permintaan_id.in_([order.id for order, _ in permintaan_penunjang]),
+            ))
+            for item, petugas in riwayat:
+                amendemen_penunjang.setdefault(item.permintaan_id, []).append((item, petugas))
         for permintaan, _ in permintaan_penunjang:
             if permintaan.hasil_at is not None:
                 await log(db, user, "view_result", "permintaan_penunjang", permintaan.id, pasien_id, ip)
@@ -145,12 +166,16 @@ async def tampilkan_pasien(
     if terpilih and boleh_baca:
         catatan_telaah = (select(TelaahResep.catatan).where(TelaahResep.resep_id == Resep.id)
                           .order_by(TelaahResep.id.desc()).limit(1).scalar_subquery())
+        jumlah_retur = (
+            select(func.sum(ReturObat.jumlah)).join(MutasiStokObat, MutasiStokObat.id == ReturObat.mutasi_id)
+            .where(MutasiStokObat.resep_id == Resep.id).scalar_subquery()
+        )
         daftar_resep = (await db.execute(
-            select(Resep, User.nama_lengkap, catatan_telaah).join(User, User.id == Resep.penulis_id)
+            select(Resep, User.nama_lengkap, catatan_telaah, jumlah_retur).join(User, User.id == Resep.penulis_id)
             .where(Resep.kunjungan_id == kunjungan_id).order_by(Resep.id.desc())
         )).all()
     riwayat_triase = []
-    if terpilih and boleh_baca:
+    if kunjungan_igd and boleh_baca:
         riwayat_triase = (await db.execute(
             select(Triase, User.nama_lengkap).join(User, User.id == Triase.petugas_id)
             .where(Triase.kunjungan_id == kunjungan_id).order_by(Triase.id.desc())
@@ -160,12 +185,13 @@ async def tampilkan_pasien(
     perjalanan = []
     cppt_awal = None
     if terpilih:
-        mulai_periksa, cppt_awal = (await db.execute(
-            select(mulai_periksa_tercatat(), cppt_pertama()).select_from(Kunjungan)
+        mulai_periksa, cppt_awal, triase_awal = (await db.execute(
+            select(mulai_periksa_tercatat(), cppt_pertama(), triase_pertama()).select_from(Kunjungan)
             .where(Kunjungan.id == kunjungan_id)
         )).one()
-        perjalanan = kronologi(terpilih.Kunjungan, mulai_periksa, cppt_awal)
+        perjalanan = kronologi(terpilih.Kunjungan, mulai_periksa, cppt_awal, triase_awal if kunjungan_igd and boleh_baca else None)
     vital_terakhir = next((catatan for catatan, _ in tanda_vital if catatan.digantikan_at is None), None)
+    layanan_aktif = await layanan_lokasi(db, terpilih.Kunjungan.lokasi_id) if boleh_tulis and not kunjungan_inap else {}
     edit_vital = catatan_untuk_koreksi(tanda_vital, koreksi_vital)
     edit_diagnosis = catatan_untuk_koreksi(diagnosis, koreksi_diagnosis)
     await log(db, user, "view", "kunjungan" if terpilih else "pasien",
@@ -176,6 +202,7 @@ async def tampilkan_pasien(
         "active_menu": "poli",
         "pasien": pasien,
         "riwayat": riwayat,
+        "riwayat_inap": riwayat_inap,
         "rekam_tertaut": rekam_tertaut,
         "rekam_rujukan": rekam_rujukan,
         "aktif": aktif,
@@ -184,11 +211,17 @@ async def tampilkan_pasien(
         "perjalanan": perjalanan,
         "riwayat_triase": riwayat_triase,
         "permintaan_penunjang": permintaan_penunjang,
+        "amendemen_penunjang": amendemen_penunjang,
         "daftar_resep": daftar_resep,
-        "boleh_tulis_resep": user.role in farmasi.PERAN_RESEP,
+        "boleh_tulis_resep": user.role in farmasi.PERAN_RESEP and layanan_aktif.get("farmasi", False),
+        "boleh_batal_resep": user.role in farmasi.PERAN_RESEP,
+        "layanan_aktif": layanan_aktif,
         "id_permintaan_resep": uuid4(),
         "id_permintaan_tray_resep": uuid4(),
-        "boleh_minta_penunjang": user.role in penunjang.PERAN_PEMINTA,
+        "id_permintaan_penunjang_soap": uuid4(),
+        "boleh_minta_penunjang": user.role in penunjang.PERAN_PEMINTA
+        and any(layanan_aktif.get(jenis) for jenis in ("laboratorium", "radiologi")),
+        "boleh_batal_penunjang": user.role in penunjang.PERAN_PEMINTA,
         "ada_cppt": cppt_awal is not None,
         "tanda_vital": tanda_vital,
         "vital_terakhir": vital_terakhir,
@@ -198,10 +231,15 @@ async def tampilkan_pasien(
         "edit_vital": edit_vital,
         "edit_diagnosis": edit_diagnosis,
         "boleh_daftar": boleh_daftar,
+        "boleh_admisi": boleh_admisi,
         "boleh_kelola_dpjp": boleh_kelola_dpjp,
         "kandidat_dpjp": kandidat_dpjp,
         "boleh_baca": boleh_baca,
         "boleh_tulis": boleh_tulis,
+        "boleh_tulis_vital": boleh_tulis_vital,
+        "boleh_tulis_triase": boleh_tulis_triase,
+        "kunjungan_igd": kunjungan_igd,
+        "kunjungan_inap": kunjungan_inap,
         "boleh_koreksi": boleh_koreksi,
         "kunjungan_selesai": kunjungan_selesai,
     })
@@ -551,7 +589,7 @@ async def simpan_soap(
     except (ValueError, TypeError, AttributeError, RecursionError, OverflowError):
         raise HTTPException(422, "Format catatan SOAP tidak valid.") from None
 
-    await kunci_kunjungan_untuk_catatan(db, user, pasien_id, kunjungan_id, status_baru="diperiksa")
+    await kunci_kunjungan_untuk_catatan(db, user, pasien_id, kunjungan_id, status_baru="diperiksa", igd_perlu_pemeriksaan=True)
     catatan = CatatanSOAP(
         pasien_id=pasien_id, kunjungan_id=kunjungan_id,
         dokter_nama=user.nama_lengkap, konten_tiptap=parsed_json,
@@ -566,16 +604,28 @@ async def simpan_soap(
 
 async def kunci_kunjungan_untuk_catatan(
     db: AsyncSession, user: User, pasien_id: int, kunjungan_id: int, *,
-    status_baru: str | None = None, koreksi: bool = False,
+    status_baru: str | None = None, koreksi: bool = False, igd_perlu_pemeriksaan: bool = False,
 ) -> str:
     """Serialize clinical writes with cancellation or completion of this visit."""
-    if not await cakupan.kunjungan_diizinkan(db, user, kunjungan_id):
-        raise HTTPException(404, "Kunjungan rawat jalan tidak ditemukan.")
+    jenis = ("rawat_jalan", "igd", "rawat_inap")
+    if not await cakupan.kunjungan_diizinkan(db, user, kunjungan_id, jenis=jenis):
+        raise HTTPException(404, "Kunjungan tidak ditemukan.")
     status_diizinkan = (*rawat_jalan.STATUS_AKTIF, "selesai") if koreksi else rawat_jalan.STATUS_AKTIF
+    syarat = (Kunjungan.jenis == "rawat_jalan") & Kunjungan.status.in_(status_diizinkan)
+    status_igd = (("diperiksa", "selesai") if koreksi else ("diperiksa",)) if igd_perlu_pemeriksaan else status_diizinkan
+    syarat |= (Kunjungan.jenis == "igd") & Kunjungan.status.in_(status_igd)
+    status_inap = ("diperiksa", "selesai") if koreksi else ("diperiksa",)
+    admisi = select(AdmisiRawatInap.kunjungan_id).where(
+        AdmisiRawatInap.kunjungan_id == Kunjungan.id,
+        AdmisiRawatInap.pasien_id == Kunjungan.pasien_id,
+    )
+    if not koreksi:
+        admisi = admisi.where(AdmisiRawatInap.selesai_at.is_(None))
+    syarat |= (Kunjungan.jenis == "rawat_inap") & Kunjungan.status.in_(status_inap) & admisi.correlate(Kunjungan).exists()
     matched = await db.scalar(
         update(Kunjungan)
         .where(Kunjungan.id == kunjungan_id, Kunjungan.pasien_id == pasien_id,
-               Kunjungan.jenis == "rawat_jalan", Kunjungan.status.in_(status_diizinkan),
+               syarat,
                cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
         .values(status=status_baru if status_baru is not None else Kunjungan.status)
         .returning(Kunjungan.status)
@@ -670,7 +720,7 @@ async def simpan_diagnosis(
     if not keterangan.strip():
         raise HTTPException(422, "Isi keterangan diagnosis.")
     status = await kunci_kunjungan_untuk_catatan(
-        db, user, pasien_id, kunjungan_id, koreksi=koreksi_id is not None,
+        db, user, pasien_id, kunjungan_id, koreksi=koreksi_id is not None, igd_perlu_pemeriksaan=True,
     )
     catatan = Diagnosis(kunjungan_id=kunjungan_id, dicatat_oleh_id=user.id, versi_icd=versi_icd,
                        kode_icd=kode_icd.upper(), keterangan=keterangan.strip(), utama=utama)

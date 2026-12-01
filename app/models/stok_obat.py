@@ -65,3 +65,20 @@ class BatchStokObat(Base):
     nomor_batch: Mapped[str] = mapped_column(String(80))
     kedaluwarsa: Mapped[date]
     saldo: Mapped[int] = mapped_column(server_default="0")
+
+
+class ReturObat(Base):
+    __tablename__ = "retur_obat"
+    __table_args__ = (
+        CheckConstraint("jumlah > 0", name="ck_retur_obat_jumlah"),
+        UniqueConstraint("id_permintaan", name="uq_retur_obat_permintaan"),
+        Index("ix_retur_obat_penyerahan", "mutasi_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mutasi_id: Mapped[int] = mapped_column(ForeignKey("mutasi_stok_obat.id"))
+    petugas_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
+    id_permintaan: Mapped[UUID]
+    jumlah: Mapped[int]
+    alasan: Mapped[str] = mapped_column(String(200))
+    dibuat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% block title %}Telaah karya · SIMRZ{% endblock %}
+{% block content %}
+<h1 class="text-xl font-semibold">Telaah karya</h1>
+{% set batas = ('&stase_id=' ~ stase_id if stase_id else '') ~ ('&aktif=true' if aktif else '') %}
+{% if batas %}
+<p class="text-sm text-slate-700"><a href="/pembimbing/dasbor" class="text-teal-800 underline">Kembali ke dasbor</a> · <a href="/pembimbing/telaah?status={{ status }}" class="text-teal-800 underline">Tampilkan semua stase dan periode</a></p>
+{% endif %}
+<nav aria-label="Status karya" class="flex flex-wrap gap-4 text-sm text-teal-800">
+  {% for kode, nama in label.items() %}
+  <a href="/pembimbing/telaah?status={{ kode }}{{ batas }}" class="underline" {% if kode == status %}aria-current="page"{% endif %}>{{ nama }}</a>
+  {% endfor %}
+</nav>
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-left text-sm">
+    <thead class="bg-slate-50">
+      <tr><th scope="col" class="p-3">Mahasiswa</th><th scope="col">Pasien</th><th scope="col">Stase</th><th scope="col">Pengiriman</th><th scope="col">Karya</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for karya, versi, nama, pasien, stase in rows %}
+      <tr><th scope="row" class="p-3">{{ nama }}</th><td class="pr-3">{{ pasien.nama_lengkap }} · {{ pasien.no_rm }}</td>
+        <td class="pr-3">{{ stase }}</td><td class="pr-3">Versi {{ versi.versi }} · {{ waktu_kunjungan(versi.created_at) }}</td>
+        <td class="pr-3"><a href="/pembimbing/telaah/{{ karya.id }}" class="font-semibold text-teal-800 underline">Buka SOAP latihan</a></td></tr>
+      {% else %}<tr><td colspan="5" class="p-4 text-slate-600">Belum ada karya pada status ini.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if berikut %}<a href="/pembimbing/telaah?status={{ status }}&amp;sebelum={{ berikut }}{{ batas }}" class="text-sm text-teal-800 underline">Karya lebih lama</a>{% endif %}
+{% endblock %}

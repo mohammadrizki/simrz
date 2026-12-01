@@ -12,7 +12,7 @@ from sqlalchemy.pool import NullPool
 from app import auth
 from app.database import Base, get_db
 from app.main import app
-from app.models import AksesBagian, AuditLog, BatchStokObat, CatatanSOAP, Diagnosis, KatalogObat, Kunjungan, Lokasi, MutasiStokObat, Organisasi, Pasien, Penjamin, PermintaanPenunjang, Penempatan, PenempatanDokter, Resep, Role, Stase, StokObat, TandaVital, TelaahResep, TinjauanDuplikat, Triase, UnitLayanan, User
+from app.models import AksesBagian, AmendemenHasilPenunjang, AuditLog, BatchStokObat, CatatanSOAP, Diagnosis, KatalogObat, Kunjungan, Lokasi, MutasiStokObat, Organisasi, Pasien, Penjamin, PermintaanPenunjang, Penempatan, PenempatanDokter, Resep, ReturObat, Role, Stase, StokObat, TandaVital, TelaahResep, TinjauanDuplikat, Triase, UnitLayanan, User
 from app.services import workflow as wf
 
 PW = "pw-12345!"
@@ -666,10 +666,15 @@ def test_pasien_baru_tray_reuses_registration_and_returns_rm(env):
     nav = page.split('class="workspace-sidebar"', 1)[1].split("</aside>", 1)[0]
     assert nav.index('href="/rawat-jalan"') < nav.index('href="/pendaftaran"')
     assert "Nomor RM/Nama Pasien" in page and 'id="tray-cari-pasien"' in page
-    assert '<input type="search" id="cari-pasien-antrean"' in page
+    assert 'id="cari-pasien-antrean"' in page
+    assert 'id="global-patient-search"' not in page
     assert 'hx-target="#pilihan-pasien"' in page
-    assert '<aside id="tray-cari-pasien" class="patient-search-tray" aria-labelledby="judul-cari-pasien" hidden>' in page
+    assert '<section id="tray-cari-pasien" class="patient-panel" aria-labelledby="judul-cari-pasien" hidden>' in page
     assert 'id="tray-pasien-baru"' in page and 'id="antrean-no-rm"' in page
+    main, sidebar = page.split('<aside id="antrean-sidebar" class="workspace-right-sidebar"', 1)
+    assert 'id="cari-pasien-antrean"' in main and 'id="tabel-antrean"' in main
+    assert 'id="form-daftar-kunjungan"' not in main
+    assert 'id="form-daftar-kunjungan"' in sidebar and 'id="form-pasien-tray"' in sidebar
     token = csrf_of(loket, "/rawat-jalan")
     headers = {"Accept": "application/json"}
     form = {"csrf_token": token, "nama_lengkap": "  Pasien Tray  ", "nik": "1234567890123456", **DATA_SOSIAL}
@@ -686,9 +691,127 @@ def test_pasien_baru_tray_reuses_registration_and_returns_rm(env):
 
     clinician = client()
     login(clinician, "dosen")
-    assert 'id="tray-pasien-baru"' not in clinician.get("/rawat-jalan").text
+    clinical_page = clinician.get("/rawat-jalan").text
+    assert 'id="tray-pasien-baru"' not in clinical_page
+    assert clinical_page.index(">Antrean Pasien</h1>") < clinical_page.index('id="global-patient-search"')
     form["csrf_token"] = csrf_of(clinician, "/rawat-jalan")
     assert clinician.post("/pendaftaran", data=form, headers=headers).status_code == 403
+
+
+def test_daftar_rawat_darurat_memakai_unit_igd_dan_penjamin(env, monkeypatch):
+    from uuid import uuid4
+
+    admin, loket = client(), client()
+    login(admin, "admin")
+    login(loket, "loket")
+    tujuan = "/rawat-jalan"
+    assert admin.post("/fasilitas/unit", data={
+        "csrf_token": csrf_of(admin, "/fasilitas"), "lokasi_id": env["lokasi"],
+        "kode": "IGD", "nama": "IGD Utama", "jenis": "igd",
+    }).status_code == 303
+    unit, = db_rows(env, select(UnitLayanan).where(UnitLayanan.jenis == "igd"))
+    page = loket.get(tujuan).text
+    assert "Layanan yang dituju" in page and '<option value="igd">Rawat darurat</option>' in page
+    assert '<select name="penjamin_id" required' in page
+
+    data = {"csrf_token": csrf_of(loket, tujuan), "no_rm": "RM-000001",
+            "unit_layanan_id": unit.id, "penjamin_id": env["penjamin"],
+            "jenis": "igd", "id_permintaan": str(uuid4())}
+    headers = {"Accept": "application/json"}
+    assert loket.post(tujuan, data={**data, "unit_layanan_id": env["unit"]}, headers=headers).status_code == 422
+    result = loket.post(tujuan, data=data, headers=headers)
+    assert result.status_code == 201
+    ulang = loket.post(tujuan, data=data, headers=headers)
+    assert ulang.status_code == 200 and ulang.json() == result.json()
+    visit, = db_rows(env, select(Kunjungan).where(Kunjungan.jenis == "igd"))
+    assert visit.penjamin_id == env["penjamin"] and visit.unit_layanan_id == unit.id
+    table = loket.get(f"{tujuan}/tabel", params={"posisi": "igd"}).text
+    assert "Budi Santoso" in table and "Menunggu triase" in table
+
+    from app.database import settings
+
+    nurse = client()
+    login(nurse, "perawat")
+    path = f"{tujuan}/{visit.id}/triase"
+    detail = f"/pasien/{visit.pasien_id}?kunjungan_id={visit.id}"
+    assert result.json()["url"] == detail
+    assert loket.get(path).status_code == 403
+    monkeypatch.setattr(settings, "batasi_akses_unit", True)
+    assert nurse.get(path).status_code == 404
+    nurse_user, = db_rows(env, select(User).where(User.username == "perawat"))
+    assert admin.post("/fasilitas/akses-unit", data={
+        "csrf_token": csrf_of(admin, "/fasilitas"), "user_id": nurse_user.id, "unit_id": unit.id, "aktif": "true",
+    }).status_code == 303
+    assert f'data-triase-antrean="{path}"' in nurse.get(f"{tujuan}?posisi=igd").text
+    form = nurse.get(path)
+    assert form.status_code == 200 and "Budi Santoso" in form.text
+    payload = {"csrf_token": csrf_of(nurse, tujuan), "prioritas": "kuning", "catatan": "Triase sintetis IGD",
+               "triase_sebelumnya": 0}
+    mulai = f"{tujuan}/{visit.id}/mulai-periksa"
+    assert nurse.post(mulai, data={"csrf_token": payload["csrf_token"]}).status_code == 409
+    assert loket.post(mulai, data={"csrf_token": data["csrf_token"]}).status_code == 403
+    selesai = f"{tujuan}/{visit.id}/selesai"
+    diagnosis_path = f"/pasien/{visit.pasien_id}/kunjungan/{visit.id}/diagnosis"
+    diagnosis_payload = {"csrf_token": csrf_of(admin, tujuan), "versi_icd": "10",
+                         "kode_icd": "R69", "keterangan": "Diagnosis sintetis IGD", "utama": "true"}
+    assert admin.post(diagnosis_path, data=diagnosis_payload).status_code == 409
+    vital_path = f"/pasien/{visit.pasien_id}/kunjungan/{visit.id}/tanda-vital"
+    vital_payload = {"csrf_token": payload["csrf_token"], "nadi": 76}
+    assert loket.post(vital_path, data={**vital_payload, "csrf_token": data["csrf_token"]}).status_code == 403
+    assert nurse.post(vital_path, data=vital_payload).status_code == 303
+    soap_data = {"csrf_token": payload["csrf_token"], "pasien_id": visit.pasien_id,
+                 "kunjungan_id": visit.id, "soap_data": json.dumps(DOC)}
+    assert nurse.post("/simpan-soap", data=soap_data).status_code == 409
+    saved = nurse.post(path, data=payload, headers=headers)
+    assert saved.status_code == 200 and saved.json()["url"] == detail + "#triase"
+    assert nurse.post(path, data=payload).status_code == 409
+    history = nurse.get(detail).text
+    assert "Triase sintetis IGD" in history
+    assert mulai in history
+    table = admin.get(f"{tujuan}/tabel", params={"posisi": "igd"}).text
+    assert "Triase kuning" in table and "Menunggu pemeriksaan" in table and "Nilai ulang triase" in table
+    assert "Triase sintetis IGD" not in table
+    assert mulai in table and "Progres IGD" in table
+    started = nurse.post(mulai, data={"csrf_token": payload["csrf_token"]},
+                         headers={"HX-Request": "true", "HX-Target": "tabel-antrean"})
+    assert started.status_code == 204
+    event = json.loads(started.headers["HX-Trigger"])["antrean:tahap-disimpan"]
+    assert event == {"kunjungan_id": visit.id, "status": "diperiksa", "url": detail}
+    assert nurse.post(mulai, data={"csrf_token": payload["csrf_token"]}).status_code == 409
+    table = nurse.get(f"{tujuan}/tabel", params={"posisi": "igd"}).text
+    assert "<span>Periksa</span><small>Aktif</small>" in table and mulai not in table
+    history = nurse.get(detail).text
+    assert "Triase pertama dicatat" in history and "Pemeriksaan dimulai" in history
+    assert 'id="form-soap-utama"' in history and 'data-tanda-vital=' in history
+    assert nurse.post("/simpan-soap", data={**soap_data, "pasien_id": env["p2"]}).status_code == 409
+    assert nurse.post(selesai, data={"csrf_token": payload["csrf_token"]}).status_code == 409
+    assert nurse.post(diagnosis_path, data={**diagnosis_payload, "csrf_token": payload["csrf_token"]}).status_code == 403
+    assert admin.post(diagnosis_path, data=diagnosis_payload).status_code == 303
+    assert "Diagnosis sintetis IGD" in nurse.get(detail).text
+    cppt = nurse.post("/simpan-soap", data=soap_data)
+    assert cppt.status_code == 303 and cppt.headers["location"] == detail + "#cppt"
+    saved_cppt, = db_rows(env, select(CatatanSOAP).where(CatatanSOAP.kunjungan_id == visit.id))
+    assert saved_cppt.pasien_id == visit.pasien_id and saved_cppt.konten_tiptap == DOC
+    assert "Buka CPPT" in nurse.get(f"{tujuan}/tabel", params={"posisi": "igd"}).text
+    initial, = db_rows(env, select(Triase).where(Triase.kunjungan_id == visit.id))
+    assert nurse.post(path, data={**payload, "prioritas": "hijau", "catatan": "Penilaian ulang IGD",
+                                 "triase_sebelumnya": initial.id}).status_code == 303
+    assert "Triase hijau" in nurse.get(f"{tujuan}/tabel", params={"posisi": "igd"}).text
+    assert "Triase sintetis IGD" in nurse.get(detail).text
+    assert selesai in nurse.get(detail).text
+    assert loket.post(selesai, data={"csrf_token": data["csrf_token"]}).status_code == 403
+    saved = nurse.post(selesai, data={"csrf_token": payload["csrf_token"]},
+                       headers={"HX-Request": "true", "HX-Target": "tabel-antrean"})
+    assert saved.status_code == 204
+    assert json.loads(saved.headers["HX-Trigger"])["antrean:tahap-disimpan"]["status"] == "selesai"
+    assert nurse.post(selesai, data={"csrf_token": payload["csrf_token"]}).status_code == 409
+    completed, = db_rows(env, select(Kunjungan).where(Kunjungan.id == visit.id))
+    assert completed.status == "selesai" and completed.keluar_at is not None
+    assert f'id="antrean-kunjungan-{visit.id}"' not in nurse.get(f"{tujuan}/tabel", params={"posisi": "igd"}).text
+    assert "Diagnosis sintetis IGD" in nurse.get(detail).text
+    assert admin.post(diagnosis_path, data=diagnosis_payload).status_code == 409
+
+
 
 
 def test_antrean_tray_searches_patient_master_by_number_and_name(env):
@@ -865,30 +988,25 @@ def test_emergency_marker_precedes_overdue_visits_and_is_audited(env, monkeypatc
     assert [e.aksi for e in events] == ["emergensi", "emergensi_dicabut"]
 
 
+    # Existing outpatient assessments remain stored but never surface in the outpatient workflow.
+    async def seed_legacy_triage():
+        async with env["Session"]() as db:
+            staff = await db.scalar(select(User.id).where(User.username == "dosen"))
+            db.add(Triase(kunjungan_id=newer, petugas_id=staff, prioritas="merah", catatan="Triase lama"))
+            await db.commit()
+
+    asyncio.run(seed_legacy_triage())
     triage = f"/rawat-jalan/{newer}/triase"
     payload = {"csrf_token": token, "prioritas": "kuning", "catatan": "Penilaian sintetis",
                "triase_sebelumnya": 0}
-    assert loket.post(triage, data={**payload, "csrf_token": csrf_of(loket, "/rawat-jalan")}).status_code == 403
-    assert clinician.post(triage, data={**payload, "catatan": "  "}).status_code == 422
-    assert clinician.post(triage, data=payload).status_code == 303
-    assert clinician.post(triage, data=payload).status_code == 409
-    initial, = db_rows(env, select(Triase))
-    queue = loket.get(table).text
-    assert queue.index(new_row) < queue.index(old_row)
-    assert "Triase kuning" in queue and "Penilaian sintetis" not in queue
-    visit_path = f"/pasien/{env['p2']}?kunjungan_id={newer}"
-    assert "Penilaian sintetis" in clinician.get(visit_path).text
-    assert "Penilaian sintetis" not in loket.get(visit_path).text
-    assert clinician.post(triage, data={**payload, "prioritas": "hijau", "catatan": "Penilaian ulang",
-                                       "triase_sebelumnya": initial.id}).status_code == 303
-    queue = loket.get(table).text
+    assert clinician.get(triage).status_code == 404
+    assert clinician.post(triage, data=payload).status_code == 404
+    queue = clinician.get(table).text
     assert queue.index(old_row) < queue.index(new_row)
-    assert "Triase hijau" in queue and "Triase kuning" not in queue
-    assert "Penilaian sintetis" in clinician.get(visit_path).text
-    assert len(db_rows(env, select(AuditLog).where(AuditLog.entitas == "triase", AuditLog.aksi == "create"))) == 2
-    cancel = f"/rawat-jalan/{newer}/batal"
-    assert loket.post(cancel, data={"csrf_token": csrf_of(loket, "/rawat-jalan")}).status_code == 303
-    assert clinician.post(triage, data=payload).status_code == 409
+    assert "Catat triase" not in queue and "Triase merah" not in queue
+    detail = clinician.get(f"/pasien/{env['p2']}?kunjungan_id={newer}").text
+    assert 'id="triase"' not in detail and "Triase lama" not in detail
+    assert len(db_rows(env, select(Triase))) == 1
 
 
 def test_registration_requires_nik_or_documented_referral(env):
@@ -1226,6 +1344,26 @@ def test_penunjang_routes_to_service_and_reports_parallel_progress(env, monkeypa
                                       "hasil": "Hasil radiologi sintetis"}).status_code == 303
     assert "Hasil radiologi sintetis" in admin.get(workspace).text
 
+    amend = f"{queue}/{lab_order.id}/amendemen"
+    assert amend in lab.get(f"{queue}?riwayat=true").text
+    assert "Terbitkan amendemen" in lab.get(amend).text
+    assert clinician.get(amend).status_code == 403
+    assert lab.get(f"/penunjang/radiologi/{rad_order.id}/amendemen").status_code == 403
+    payload = {"csrf_token": lab_token, "hasil": "Hasil koreksi sintetis", "alasan": "Koreksi ketik", "versi_awal": 0}
+    assert lab.post(amend, data={**payload, "alasan": " "}).status_code == 422
+    assert lab.post(amend, data=payload).status_code == 303
+    assert lab.post(amend, data={**payload, "hasil": "Versi usang"}).status_code == 409
+    correction, = db_rows(env, select(AmendemenHasilPenunjang))
+    assert correction.petugas_id == lab_id and correction.alasan == "Koreksi ketik"
+    stored, = db_rows(env, select(PermintaanPenunjang).where(PermintaanPenunjang.id == lab_order.id))
+    assert stored.hasil == report and stored.status == "selesai"
+    page = admin.get(workspace).text
+    assert "Hasil berlaku · Amendemen" in page and "Versi sebelumnya" in page
+    assert page.index("Hasil koreksi sintetis") < page.index("Hasil sintetis &lt;uji&gt;")
+    assert "Koreksi ketik" in page
+    assert len(db_rows(env, select(AuditLog).where(AuditLog.entitas == "amendemen_hasil_penunjang",
+                                                   AuditLog.aksi == "amend"))) == 1
+
 
 
 def test_resep_diteruskan_ke_farmasi_dan_penyerahan_tercatat_setelah_kunjungan_selesai(env, monkeypatch):
@@ -1377,7 +1515,26 @@ def test_resep_diteruskan_ke_farmasi_dan_penyerahan_tercatat_setelah_kunjungan_s
     assert farmasi.post(opname, data={**hitung, "id_permintaan": str(uuid4()),
                                      "mutasi_awal": terakhir.id}).status_code == 303
     assert db_rows(env, select(StokObat))[0].saldo == 3
-    assert "4 → 3 unit" in farmasi.get(f"{stok_url}/{stok.id}/mutasi").text
+    riwayat_stok = farmasi.get(f"{stok_url}/{stok.id}/mutasi").text
+    assert "4 → 3 unit" in riwayat_stok
+    penyerahan_awal = next(m for m in mutasi if m.resep_id and m.perubahan == -4)
+    retur_url = f"{stok_url}/{stok.id}/mutasi/{penyerahan_awal.id}/retur"
+    assert retur_url in riwayat_stok
+    assert dokter.get(retur_url).status_code == 403
+    assert farmasi.get(retur_url).status_code == 200
+    retur = {"csrf_token": stok_token, "jumlah": 2, "alasan": "Alasan retur sintetis", "id_permintaan": str(uuid4())}
+    assert farmasi.post(retur_url, data={**retur, "jumlah": 5}).status_code == 409
+    assert farmasi.post(retur_url, data=retur).status_code == 303
+    assert farmasi.post(retur_url, data=retur).status_code == 303
+    assert farmasi.post(retur_url, data={**retur, "jumlah": 3, "id_permintaan": str(uuid4())}).status_code == 409
+    retur_akhir = {**retur, "id_permintaan": str(uuid4())}
+    assert farmasi.post(retur_url, data=retur_akhir).status_code == 303
+    assert farmasi.post(retur_url, data={**retur, "jumlah": 1, "id_permintaan": str(uuid4())}).status_code == 409
+    assert len(db_rows(env, select(ReturObat))) == 2
+    assert db_rows(env, select(StokObat))[0].saldo == 3
+    assert db_rows(env, select(Resep))[0].status == "diserahkan"
+    assert "Diretur 4 unit" in admin.get(workspace).text
+    assert "Alasan retur sintetis" in farmasi.get(retur_url).text
 
     assert "Obat sintetis uji" not in farmasi.get("/farmasi").text
     assert "Diserahkan" in admin.get(workspace).text
@@ -1444,3 +1601,781 @@ def test_kirim_daftar_resep_atomik_dan_aman_diulang(env):
     login(admin, "admin")
     queue = admin.get("/farmasi").text
     assert "Obat A" in queue and "Obat B" in queue
+
+
+def test_katalog_pemeriksaan_scopes_codes_and_preserves_order_names(env, monkeypatch, tmp_path):
+    from app import cli
+
+    monkeypatch.setattr(cli, "AsyncSessionLocal", env["Session"])
+
+    async def seed():
+        async with env["Session"]() as db:
+            visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"],
+                              unit_layanan_id=env["unit"], status="diperiksa")
+            db.add(visit)
+            await db.commit()
+            return visit.id
+
+    visit_id = asyncio.run(seed())
+    csv = tmp_path / "katalog.csv"
+    csv.write_text("kode,nama\nUJI-01,Pemeriksaan lab sintetis\n", encoding="utf-8")
+    asyncio.run(cli.impor_pemeriksaan(str(csv), "laboratorium"))
+    csv.write_text("kode,nama\nUJI-01,Pemeriksaan radiologi sintetis\nUJI-02,Radiologi lain\n", encoding="utf-8")
+    asyncio.run(cli.impor_pemeriksaan(str(csv), "radiologi"))
+
+    doctor = client()
+    login(doctor, "dokter")
+    url = "/penunjang/katalog"
+    assert doctor.post(url, data={"jenis": "laboratorium", "q": "uji-01"}).status_code == 403
+    token = csrf_of(doctor, "/rawat-jalan")
+    result = doctor.post(url, data={"csrf_token": token, "jenis": "laboratorium", "q": "uji-01"})
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json() == [{"kode": "UJI-01", "nama": "Pemeriksaan lab sintetis"}]
+    assert doctor.post(url, data={"csrf_token": token, "jenis": "radiologi", "q": "lain"}).json() == [
+        {"kode": "UJI-02", "nama": "Radiologi lain"},
+    ]
+    order_url = f"/penunjang/kunjungan/{visit_id}"
+    data = {"csrf_token": token, "jenis": "laboratorium", "pemeriksaan": "Pemeriksaan lab sintetis",
+            "kode_pemeriksaan": "UJI-01"}
+    assert doctor.post(order_url, data={**data, "kode_pemeriksaan": "UJI-02"}).status_code == 422
+    assert doctor.post(order_url, data={**data, "jenis": "radiologi"}).status_code == 409
+    assert doctor.post(order_url, data=data).status_code == 303
+    csv.write_text("kode,nama\nuji-01,Nama baru katalog\n", encoding="utf-8")
+    asyncio.run(cli.impor_pemeriksaan(str(csv), "laboratorium"))
+    assert doctor.post(order_url, data=data).status_code == 409
+    item, = db_rows(env, select(PermintaanPenunjang))
+    assert (item.kode_pemeriksaan, item.pemeriksaan) == ("UJI-01", "Pemeriksaan lab sintetis")
+    html = doctor.get(f"/pasien/{env['p1']}?kunjungan_id={visit_id}").text
+    assert "UJI-01" in html and "Pemeriksaan lab sintetis" in html
+
+
+def test_kirim_tag_penunjang_soap_ke_kedua_layanan(env):
+    from uuid import uuid4
+
+    from app.models import KatalogPemeriksaan
+
+    async def seed():
+        async with env["Session"]() as db:
+            visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"],
+                              unit_layanan_id=env["unit"], status="diperiksa")
+            db.add_all([
+                visit,
+                KatalogPemeriksaan(jenis="laboratorium", kode="LAB-01", nama="Lab sintetis"),
+                KatalogPemeriksaan(jenis="radiologi", kode="RAD-01", nama="Radiologi sintetis"),
+            ])
+            await db.commit()
+            return visit.id
+
+    visit = asyncio.run(seed())
+    doctor = client()
+    login(doctor, "dokter")
+    workspace = f"/pasien/{env['p1']}?kunjungan_id={visit}"
+    token = csrf_of(doctor, workspace)
+    headers = {"X-CSRF-Token": token}
+    lab = {"jenis": "laboratorium", "kode": "LAB-01", "nama": "Lab sintetis",
+           "keterangan": "Catatan lab uji", "informasi_klinis": "Informasi lab uji"}
+    rad = {"jenis": "radiologi", "kode": "RAD-01", "nama": "Radiologi sintetis",
+           "keterangan": "Catatan radiologi uji", "informasi_klinis": "Informasi radiologi uji"}
+    payload = {"id_permintaan": str(uuid4()), "item": [lab, rad]}
+    url = f"/penunjang/kunjungan/{visit}/soap"
+    assert doctor.post(url, json=payload).status_code == 403
+    awal = doctor.post("/penunjang/katalog", data={"jenis": "laboratorium", "q": ""}, headers=headers)
+    assert awal.status_code == 200 and awal.json() == [{"kode": "LAB-01", "nama": "Lab sintetis"}]
+    invalid = {**payload, "item": [lab, {**rad, "nama": "Nama usang"}]}
+    assert doctor.post(url, json=invalid, headers=headers).status_code == 409
+    assert not db_rows(env, select(PermintaanPenunjang))
+    assert doctor.post(url, json=payload, headers=headers).status_code == 201
+    assert doctor.post(url, json=payload, headers=headers).status_code == 200
+    assert doctor.post(url, json={**payload, "item": [lab]}, headers=headers).status_code == 409
+    rows = db_rows(env, select(PermintaanPenunjang).order_by(PermintaanPenunjang.id))
+    assert [(r.jenis, r.kode_pemeriksaan, r.keterangan, r.informasi_klinis) for r in rows] == [
+        ("laboratorium", "LAB-01", "Catatan lab uji", "Informasi lab uji"),
+        ("radiologi", "RAD-01", "Catatan radiologi uji", "Informasi radiologi uji"),
+    ]
+    admin = client()
+    login(admin, "admin")
+    queue = admin.get("/penunjang/laboratorium").text
+    assert "Informasi lab uji" in queue and "Informasi radiologi uji" not in queue
+    assert "Informasi radiologi uji" in admin.get("/penunjang/radiologi").text
+
+
+def test_order_soap_igd_tetap_terpantau_setelah_kunjungan_selesai(env, monkeypatch):
+    from uuid import uuid4
+
+    from app.database import settings
+    from app.models import KatalogPemeriksaan
+
+    async def seed():
+        async with env["Session"]() as db:
+            unit = UnitLayanan(lokasi_id=env["lokasi"], kode="IGD", nama="IGD Uji", jenis="igd")
+            db.add(unit)
+            await db.flush()
+            visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"], unit_layanan_id=unit.id,
+                              jenis="igd", poli=unit.nama, status="diperiksa")
+            db.add_all([
+                visit,
+                KatalogPemeriksaan(jenis="laboratorium", kode="LAB-IGD", nama="Lab sintetis IGD"),
+                KatalogPemeriksaan(jenis="radiologi", kode="RAD-IGD", nama="Radiologi sintetis IGD"),
+            ])
+            await db.commit()
+            return visit.id, unit.id
+
+    visit, unit_id = asyncio.run(seed())
+    dokter, admin = client(), client()
+    login(dokter, "dokter")
+    login(admin, "admin")
+    detail = f"/pasien/{env['p1']}?kunjungan_id={visit}"
+    token = csrf_of(dokter, "/rawat-jalan")
+    headers = {"X-CSRF-Token": token}
+    resep_url = f"/farmasi/kunjungan/{visit}/resep/batch"
+    order_url = f"/penunjang/kunjungan/{visit}/soap"
+    resep = {"id_permintaan": str(uuid4()), "item": [
+        {"obat": "Obat IGD A", "aturan_pakai": "Instruksi uji", "jumlah": 1, "satuan": "unit"},
+        {"obat": "Obat IGD B", "aturan_pakai": "Instruksi uji", "jumlah": 2, "satuan": "unit"},
+    ]}
+    pemeriksaan = {"id_permintaan": str(uuid4()), "item": [
+        {"jenis": "laboratorium", "kode": "LAB-IGD", "nama": "Lab sintetis IGD"},
+        {"jenis": "radiologi", "kode": "RAD-IGD", "nama": "Radiologi sintetis IGD"},
+    ]}
+    monkeypatch.setattr(settings, "batasi_akses_unit", True)
+    assert dokter.post(resep_url, json=resep, headers=headers).status_code == 404
+    assert dokter.post(order_url, json=pemeriksaan, headers=headers).status_code == 404
+    dokter_id, = db_rows(env, select(User.id).where(User.username == "dokter"))
+    assert admin.post("/fasilitas/akses-unit", data={
+        "csrf_token": csrf_of(admin, "/fasilitas"), "user_id": dokter_id, "unit_id": unit_id, "aktif": "true",
+    }).status_code == 303
+    workspace = dokter.get(detail).text
+    assert 'id="tray-resep-soap"' in workspace and 'id="tray-penunjang-soap"' in workspace
+    assert dokter.post(resep_url, json=resep, headers=headers).status_code == 201
+    assert dokter.post(order_url, json=pemeriksaan, headers=headers).status_code == 201
+    assert dokter.post(resep_url, json=resep, headers=headers).status_code == 200
+    assert dokter.post(order_url, json=pemeriksaan, headers=headers).status_code == 200
+    farmasi = admin.get("/farmasi").text
+    assert "Obat IGD A" in farmasi and "Obat IGD B" in farmasi
+    assert "Lab sintetis IGD" in admin.get("/penunjang/laboratorium").text
+    assert "Radiologi sintetis IGD" in admin.get("/penunjang/radiologi").text
+
+    assert dokter.post("/simpan-soap", data={
+        "csrf_token": token, "pasien_id": env["p1"], "kunjungan_id": visit, "soap_data": json.dumps(DOC),
+    }).status_code == 303
+    assert dokter.post(f"/rawat-jalan/{visit}/selesai", data={"csrf_token": token}).status_code == 303
+    for layanan in ("farmasi", "laboratorium", "radiologi"):
+        queue = dokter.get("/rawat-jalan/tabel", params={"pekerjaan": layanan}).text
+        assert f'id="antrean-kunjungan-{visit}"' in queue and "Penunjang berlangsung" in queue
+    assert dokter.post(resep_url, json={**resep, "id_permintaan": str(uuid4())}, headers=headers).status_code == 409
+    assert dokter.post(order_url, json={**pemeriksaan, "id_permintaan": str(uuid4())}, headers=headers).status_code == 409
+
+
+def test_profil_fasilitas_gates_new_orders_by_location_and_preserves_existing_work(env):
+    from uuid import uuid4
+
+    async def seed():
+        async with env["Session"]() as db:
+            second = Lokasi(organisasi_id=1, kode="KEDUA", nama="Lokasi Kedua")
+            db.add(second)
+            await db.flush()
+            clinic = UnitLayanan(lokasi_id=second.id, kode="UMUM", nama="Poli Lokasi Kedua")
+            db.add(clinic)
+            await db.flush()
+            visits = [
+                Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"], unit_layanan_id=env["unit"], status="diperiksa"),
+                Kunjungan(pasien_id=env["p2"], lokasi_id=second.id, unit_layanan_id=clinic.id, status="diperiksa"),
+            ]
+            db.add_all(visits)
+            await db.commit()
+            return second.id, *(visit.id for visit in visits)
+
+    second, first_visit, second_visit = asyncio.run(seed())
+    admin, doctor = client(), client()
+    login(admin, "admin")
+    login(doctor, "dokter")
+    token = csrf_of(admin, "/fasilitas")
+    doctor_token = csrf_of(doctor, "/rawat-jalan")
+    workspace = f"/pasien/{env['p1']}?kunjungan_id={first_visit}"
+    pertama = f"/penunjang/kunjungan/{first_visit}"
+    kedua = f"/penunjang/kunjungan/{second_visit}"
+    order = {"csrf_token": doctor_token, "jenis": "laboratorium", "pemeriksaan": "Tes profil sintetis"}
+    assert doctor.post(pertama, data=order).status_code == 303
+    existing, = db_rows(env, select(PermintaanPenunjang))
+    assert doctor.post("/fasilitas/profil", data={"csrf_token": doctor_token, "profil": "praktik_mandiri"}).status_code == 403
+    assert admin.post("/fasilitas/profil", data={"csrf_token": token, "profil": "praktik_mandiri"}).status_code == 303
+    assert "Profil fasilitas" in admin.get("/fasilitas").text
+    assert doctor.post(pertama, data=order).status_code == 409
+    content = doctor.get(workspace).text
+    assert "Tes profil sintetis" in content and "Buat permintaan penunjang" not in content
+    assert 'id="tray-resep-soap"' not in content
+    resep = {"csrf_token": doctor_token, "id_permintaan": str(uuid4()), "obat": "Obat sintetis",
+             "aturan_pakai": "Instruksi sintetis", "jumlah": 1, "satuan": "unit"}
+    assert doctor.post(f"/farmasi/kunjungan/{first_visit}/resep", data=resep).status_code == 409
+    assert admin.post(f"/fasilitas/lokasi/{second}/layanan", data={
+        "csrf_token": token, "laboratorium": "aktif", "radiologi": "nonaktif", "farmasi": "bawaan",
+    }).status_code == 303
+    assert doctor.post(kedua, data=order).status_code == 303
+    assert doctor.post(kedua, data={**order, "jenis": "radiologi"}).status_code == 409
+    assert doctor.post(pertama, data=order).status_code == 409
+    second_html = doctor.get(f"/pasien/{env['p2']}?kunjungan_id={second_visit}").text
+    assert 'data-jenis="laboratorium"' in second_html and 'data-jenis="radiologi"' not in second_html
+    assert admin.post(f"/penunjang/laboratorium/{existing.id}/status",
+                      data={"csrf_token": token, "status": "diproses"}).status_code == 303
+    assert admin.post("/fasilitas/profil", data={"csrf_token": token, "profil": "klinik"}).status_code == 303
+    assert doctor.post(f"/farmasi/kunjungan/{first_visit}/resep", data=resep).status_code == 303
+    html = doctor.get(workspace).text
+    assert 'id="tray-resep-soap"' in html and 'id="tray-penunjang-soap"' not in html
+
+
+def test_mahasiswa_soap_latihan_versions_and_requires_exact_placement(env, monkeypatch):
+    from app.models import KaryaMahasiswa, KaryaVersi, Penilaian, PenugasanPasien, Rubrik, RubrikKriteria, StatusKarya
+    from app.routers.mahasiswa import SOAP_LATIHAN
+
+    async def seed_other_placement():
+        async with env["Session"]() as db:
+            existing = (await db.get(PenugasanPasien, env["png"])).penempatan_id
+            current = await db.get(Penempatan, existing)
+            other = Penempatan(mahasiswa_id=current.mahasiswa_id, pembimbing_id=current.pembimbing_id,
+                               stase_id=current.stase_id, mulai=TODAY)
+            db.add(other)
+            await db.commit()
+            return existing, other.id
+
+    assigned, unassigned = asyncio.run(seed_other_placement())
+    student = client()
+    login(student, "mhs")
+    assert "SOAP latihan" in student.get("/mahasiswa").text
+    pasien = f"/mahasiswa/pasien/{env['p1']}"
+    path = f"{pasien}/karya"
+    assert student.get(f"{pasien}/chart").status_code == 403
+    assert student.get(f"/mahasiswa/pasien/{env['p2']}/karya").status_code == 403
+    token = csrf_of(student, path)
+    assert student.post(path, data={"csrf_token": token, "penempatan_id": unassigned}).status_code == 403
+    data = {"csrf_token": token, "penempatan_id": assigned}
+    opened = student.post(path, data=data)
+    detail = opened.headers["location"]
+    assert opened.status_code == 303 and student.post(path, data=data).headers["location"] == detail
+    assert len(db_rows(env, select(KaryaMahasiswa))) == 1
+
+    def revision():
+        page = student.get(detail)
+        assert page.headers["cache-control"] == "no-store"
+        return re.search(r'name="revisi" value="([0-9a-f]{64})"', page.text).group(1)
+
+    original = revision()
+    action = {"csrf_token": token, "revisi": original, "konten": json.dumps(DOC), "aksi": "simpan"}
+    assert student.post(detail, data={**action, "aksi": "kirim", "konten": json.dumps(SOAP_LATIHAN)}).status_code == 422
+    assert student.post(detail, data=action).status_code == 303
+    assert student.post(detail, data={**action, "aksi": "kirim"}).status_code == 409
+    action["revisi"] = revision()
+    assert student.post(detail, data={**action, "aksi": "kirim"}).status_code == 303
+    assert student.post(detail, data={**action, "aksi": "kirim"}).status_code == 409
+    karya, = db_rows(env, select(KaryaMahasiswa))
+    assert karya.status == StatusKarya.SUBMITTED
+    first, = db_rows(env, select(KaryaVersi))
+    assert first.konten_tiptap == DOC
+    assert 'id="form-soap-latihan"' not in student.get(detail).text
+
+    teacher, other, admin = client(), client(), client()
+    login(teacher, "dosen")
+    login(other, "lain")
+    login(admin, "admin")
+    queue = "/pembimbing/telaah"
+    review = f"{queue}/{karya.id}"
+    review_token = csrf_of(teacher, queue)
+    assert "Buka SOAP latihan" in teacher.get(queue).text
+    assert "Buka SOAP latihan" not in other.get(queue).text
+    assert admin.get(queue).status_code == 403
+    assert other.get(review).status_code == 404
+    assert student.get(review).status_code == 403
+    assert "Belum ada rubrik SOAP aktif" in teacher.get(review).text
+    feedback = {"csrf_token": review_token, "versi": 1, "bagian": "A",
+                "komentar": "Komentar sintetis pembimbing", "kutipan": "Nyeri dada"}
+    other_token = csrf_of(other, queue)
+    assert other.post(f"{review}/revisi", data={**feedback, "csrf_token": other_token}).status_code == 404
+    assert teacher.post(f"{review}/revisi", data={**feedback, "komentar": "  "}).status_code == 422
+    assert teacher.post(f"{review}/revisi", data=feedback).status_code == 303
+    assert "Buka SOAP latihan" not in teacher.get(queue).text
+    assert "Buka SOAP latihan" in teacher.get(f"{queue}?status=revision_requested").text
+    assert "Komentar sintetis pembimbing" in student.get(detail).text
+    edited = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Revisi sintetis"}]}]}
+    assert student.post(detail, data={**action, "revisi": revision(), "konten": json.dumps(edited), "aksi": "kirim"}).status_code == 303
+    versions = db_rows(env, select(KaryaVersi).order_by(KaryaVersi.versi))
+    assert [(row.versi, row.konten_tiptap) for row in versions] == [(1, DOC), (2, edited)]
+    from app import cli
+
+    monkeypatch.setattr(cli, "AsyncSessionLocal", env["Session"])
+    asyncio.run(cli.buat_rubrik_soap_demo())
+    asyncio.run(cli.buat_rubrik_soap_demo())
+    rubrik, = db_rows(env, select(Rubrik))
+    kriteria = db_rows(env, select(RubrikKriteria).order_by(RubrikKriteria.urutan))
+    result = teacher.get(review)
+    assert "Revisi sintetis" in result.text and "Komentar sintetis pembimbing" in result.text
+    grade = {"csrf_token": review_token, "versi": 2, "rubrik_id": rubrik.id, "umpan_balik": "Umpan balik sintetis"}
+    assert teacher.post(f"{review}/nilai", data={**grade, "versi": 1}).status_code == 409
+    assert teacher.post(f"{review}/nilai", data=grade).status_code == 422
+    grade.update({f"skor_{item.id}": 3 for item in kriteria})
+    grade[f"komentar_{kriteria[0].id}"] = "Komentar nilai sintetis"
+    assert teacher.post(f"{review}/nilai", data={**grade, f"skor_{kriteria[0].id}": 5}).status_code == 422
+    assert teacher.post(f"{review}/nilai", data=grade).status_code == 303
+    assert teacher.post(f"{review}/nilai", data=grade).status_code == 409
+    nilai, = db_rows(env, select(Penilaian))
+    assert nilai.versi == 2 and nilai.nilai_akhir == 75
+    laporan = student.get(detail).text
+    assert "75.00 / 100" in laporan and "Komentar nilai sintetis" in laporan and "Umpan balik sintetis" in laporan
+    assert "Buka SOAP latihan" in teacher.get(f"{queue}?status=graded").text
+    assert [row.konten_tiptap for row in db_rows(env, select(CatatanSOAP))] == [DOC, DOC]
+
+    async def expire_assignment():
+        async with env["Session"]() as db:
+            item = await db.get(PenugasanPasien, env["png"])
+            item.selesai = TODAY - timedelta(days=1)
+            await db.commit()
+
+    asyncio.run(expire_assignment())
+    assert student.get(detail).status_code == 403
+    assert student.post(detail, data=action).status_code == 403
+
+
+def test_admin_sets_up_academic_accounts_placement_and_rubric(env):
+    from app.models import JenisKarya, Rubrik, RubrikKriteria
+
+    root = "/pendidikan/admin"
+    admin = client()
+    teacher = client()
+    login(admin, "admin")
+    login(teacher, "dosen")
+    token = csrf_of(admin, root)
+    assert admin.get(root).headers["cache-control"] == "no-store"
+    assert teacher.get(root).status_code == 403
+    staff_token = csrf_of(teacher, "/pembimbing/akses")
+    assert teacher.post(f"{root}/stase", data={"csrf_token": staff_token, "nama": "Terlarang"}).status_code == 403
+
+    password = "sintetis-123!"
+    user = {"csrf_token": token, "username": "mhs-baru", "nama": "Mahasiswa Baru", "role": "student",
+            "password": password, "konfirmasi": password}
+    assert admin.post(f"{root}/akun", data={**user, "role": "admin"}).status_code == 422
+    assert admin.post(f"{root}/akun", data={**user, "konfirmasi": "salah"}).status_code == 422
+    assert admin.post(f"{root}/akun", data=user).status_code == 303
+    assert admin.post(f"{root}/akun", data=user).status_code == 409
+    mahasiswa, = db_rows(env, select(User).where(User.username == "mhs-baru"))
+    assert mahasiswa.password_hash != password and auth.verify_password(mahasiswa.password_hash, password)
+    dosen, = db_rows(env, select(User).where(User.username == "dosen"))
+
+    assert admin.post(f"{root}/stase", data={"csrf_token": token, "nama": "Stase Uji", "departemen": "Unit Uji"}).status_code == 303
+    rotasi, = db_rows(env, select(Stase).where(Stase.nama == "Stase Uji"))
+    placement = {"csrf_token": token, "mahasiswa_id": mahasiswa.id, "pembimbing_id": dosen.id,
+                 "stase_id": rotasi.id, "mulai": TODAY.isoformat(), "selesai": ""}
+    assert admin.post(f"{root}/penempatan", data={**placement, "pembimbing_id": mahasiswa.id}).status_code == 422
+    assert admin.post(f"{root}/penempatan", data={**placement, "selesai": (TODAY - timedelta(days=1)).isoformat()}).status_code == 422
+    assert admin.post(f"{root}/penempatan", data=placement).status_code == 303
+    assert admin.post(f"{root}/penempatan", data=placement).status_code == 409
+    pen, = db_rows(env, select(Penempatan).where(Penempatan.mahasiswa_id == mahasiswa.id))
+    path = f"{root}/penempatan/{pen.id}/tanggal-selesai"
+    akhir = TODAY + timedelta(days=2)
+    assert admin.post(path, data={"csrf_token": token, "selesai": akhir.isoformat()}).status_code == 303
+    assert db_rows(env, select(Penempatan).where(Penempatan.id == pen.id))[0].selesai == akhir
+    assert "Mahasiswa Baru" in teacher.get("/pembimbing/akses").text
+
+    rubric = {"csrf_token": token, "nama": "Rubrik Institusi Uji", "kriteria": ["Asesmen", "Rencana"],
+              "bobot": ["1.25", "2"], "skor_maks": ["5", "4"], "deskripsi": ["", "Catatan kriteria"]}
+    assert admin.post(f"{root}/rubrik", data={**rubric, "bobot": ["0", "2"]}).status_code == 422
+    assert admin.post(f"{root}/rubrik", data={**rubric, "bobot": ["1.001", "2"]}).status_code == 422
+    assert admin.post(f"{root}/rubrik", data={**rubric, "kriteria": ["Asesmen", "Asesmen"]}).status_code == 422
+    assert admin.post(f"{root}/rubrik", data=rubric).status_code == 303
+    rubrik, = db_rows(env, select(Rubrik))
+    assert rubrik.jenis == JenisKarya.SOAP and rubrik.aktif
+    assert [str(item.bobot) for item in db_rows(env, select(RubrikKriteria).order_by(RubrikKriteria.urutan))] == ["1.25", "2.00"]
+    status = f"{root}/rubrik/{rubrik.id}/status"
+    assert admin.post(status, data={"csrf_token": token, "aktif": "false"}).status_code == 303
+    assert not db_rows(env, select(Rubrik))[0].aktif
+    assert admin.post(status, data={"csrf_token": token, "aktif": "true"}).status_code == 303
+    events = db_rows(env, select(AuditLog).where(AuditLog.entitas == "rubrik").order_by(AuditLog.id))
+    assert [event.aksi for event in events] == ["create", "deactivate", "activate"]
+
+
+def test_dasbor_pendidikan_scopes_and_aggregates_current_grades(env):
+    from app.models import JenisKarya, KaryaMahasiswa, KaryaVersi, Penilaian, PenugasanPasien, Rubrik, StatusKarya
+
+    async def seed():
+        async with env["Session"]() as db:
+            assignment = await db.get(PenugasanPasien, env["png"])
+            own = await db.get(Penempatan, assignment.penempatan_id)
+            other_teacher = await db.scalar(select(User).where(User.username == "lain"))
+            other_stase = Stase(nama="Stase pembimbing lain")
+            db.add(other_stase)
+            await db.flush()
+            older = Penempatan(mahasiswa_id=own.mahasiswa_id, pembimbing_id=own.pembimbing_id,
+                               stase_id=own.stase_id, mulai=TODAY - timedelta(days=8),
+                               selesai=TODAY - timedelta(days=3))
+            other = Penempatan(mahasiswa_id=own.mahasiswa_id, pembimbing_id=other_teacher.id,
+                               stase_id=other_stase.id, mulai=TODAY)
+            rubric = Rubrik(nama="Rubrik sintetis", jenis=JenisKarya.SOAP)
+            db.add_all([older, other, rubric])
+            await db.flush()
+            db.add(PenugasanPasien(penempatan_id=own.id, pasien_id=env["p2"], mulai=TODAY,
+                                   ditugaskan_oleh_id=own.pembimbing_id))
+            cases = [
+                (own, StatusKarya.DRAFT), (own, StatusKarya.SUBMITTED), (own, StatusKarya.GRADED),
+                (older, StatusKarya.SUBMITTED), (other, StatusKarya.SUBMITTED),
+            ]
+            works = [
+                KaryaMahasiswa(pasien_id=env["p1"], penulis_id=own.mahasiswa_id, penempatan_id=placement.id,
+                                status=status, konten_tiptap=DOC)
+                for placement, status in cases
+            ]
+            db.add_all(works)
+            await db.flush()
+            for item in works[1:]:
+                db.add(KaryaVersi(karya_id=item.id, versi=1, konten_tiptap=DOC))
+            for score in (40, 80):
+                db.add(Penilaian(karya_id=works[2].id, versi=1, penilai_id=own.pembimbing_id,
+                                 rubrik_id=rubric.id, nilai_akhir=score))
+            await db.commit()
+            return own.stase_id, works[1].id, works[3].id, works[4].id
+
+    stase, active_work, expired_work, other_work = asyncio.run(seed())
+    teacher, admin, student = client(), client(), client()
+    login(teacher, "dosen")
+    login(admin, "admin")
+    login(student, "mhs")
+    url = "/pembimbing/dasbor"
+    assert student.get(url).status_code == 403
+    result = teacher.get(url)
+    assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
+    assert "Stase pembimbing lain" not in result.text and "Stase pembimbing lain" in admin.get(url).text
+    assert "Budi Santoso" not in result.text
+    assert re.search(r'data-metrik="penugasan">2</td>', result.text)
+    assert re.search(r'data-metrik="belum_mulai">1</td>', result.text)
+    assert re.search(r'data-metrik="draf">1</td>', result.text)
+    assert "80.00" in result.text and "1 nilai" in result.text
+    assert "60.00" not in result.text
+    assert "1 penempatan" in result.text
+    assert "2 penempatan" in teacher.get(f"{url}?periode=semua").text
+    filtered = teacher.get(f"/pembimbing/telaah?status=submitted&stase_id={stase}&aktif=true").text
+    assert f'href="/pembimbing/telaah/{active_work}"' in filtered
+    assert f'href="/pembimbing/telaah/{expired_work}"' not in filtered
+    assert f'href="/pembimbing/telaah/{other_work}"' not in filtered
+    all_periods = teacher.get(f"/pembimbing/telaah?status=submitted&stase_id={stase}").text
+    assert f'href="/pembimbing/telaah/{expired_work}"' in all_periods
+
+
+def test_admisi_dari_antrean_menautkan_kunjungan_asal(env):
+    from uuid import uuid4
+
+    from app.models import AdmisiRawatInap, TempatTidur
+
+    admin, loket, nurse = client(), client(), client()
+    login(admin, "admin")
+    login(loket, "loket")
+    login(nurse, "perawat")
+    token = csrf_of(admin, "/rawat-inap")
+    assert admin.post("/rawat-inap/bangsal", data={
+        "csrf_token": token, "lokasi_id": env["lokasi"], "kode": "OBS", "nama": "Bangsal Observasi",
+    }).status_code == 303
+    ward, = db_rows(env, select(UnitLayanan).where(UnitLayanan.jenis == "rawat_inap"))
+    assert admin.post("/rawat-inap/tempat-tidur", data={
+        "csrf_token": token, "unit_id": ward.id, "kode": "OBS-01",
+    }).status_code == 303
+    bed, = db_rows(env, select(TempatTidur).where(TempatTidur.unit_id == ward.id))
+    loket_token = csrf_of(loket, "/rawat-jalan")
+    headers = {"Accept": "application/json"}
+    asal_data = {"csrf_token": loket_token, "no_rm": "RM-000001",
+                 "unit_layanan_id": env["unit"], "penjamin_id": env["penjamin"]}
+    source = loket.post("/rawat-jalan", data=asal_data, headers=headers).json()["kunjungan_id"]
+    form_url = f"/rawat-inap/admisi/dari/{source}"
+    assert form_url in loket.get("/rawat-jalan").text
+    assert nurse.get(form_url).status_code == 403
+    form = loket.get(form_url)
+    assert form.status_code == 200 and "Bangsal Observasi · OBS-01" in form.text
+    data = {"csrf_token": loket_token, "no_rm": "RM-000001", "tempat_tidur_id": bed.id,
+            "id_permintaan": str(uuid4()), "kunjungan_asal_id": source, "alasan_admisi": "Observasi sintetis"}
+    path = "/rawat-inap/admisi"
+    assert loket.post(path, data={**data, "no_rm": "RM-000002"}, headers=headers).status_code == 404
+    assert loket.post(path, data={**data, "alasan_admisi": " "}, headers=headers).status_code == 422
+    result = loket.post(path, data=data, headers=headers)
+    assert result.status_code == 200 and result.json() == {"unit_id": ward.id, "unit": "Bangsal Observasi"}
+    assert loket.post(path, data=data, headers=headers).json() == result.json()
+    asal, = db_rows(env, select(Kunjungan).where(Kunjungan.id == source))
+    admisi, = db_rows(env, select(AdmisiRawatInap))
+    assert asal.status == "selesai" and asal.keluar_at is not None
+    assert admisi.kunjungan_asal_id == source and admisi.alasan_admisi == "Observasi sintetis"
+    inpatient, = db_rows(env, select(Kunjungan).where(Kunjungan.id == admisi.kunjungan_id))
+    assert inpatient.penjamin_id == env["penjamin"]
+    detail = loket.get(f"{path}/{inpatient.id}").text
+    assert f'/pasien/{env["p1"]}?kunjungan_id={source}' in detail
+    assert f'id="antrean-kunjungan-{inpatient.id}"' in loket.get("/rawat-jalan/tabel").text
+
+    second = loket.post("/rawat-jalan", data={**asal_data, "no_rm": "RM-000002"}, headers=headers).json()["kunjungan_id"]
+    conflict = loket.post(path, data={**data, "no_rm": "RM-000002", "kunjungan_asal_id": second,
+                                    "id_permintaan": str(uuid4())}, headers=headers)
+    assert conflict.status_code == 409
+    second_source, = db_rows(env, select(Kunjungan).where(Kunjungan.id == second))
+    assert second_source.status == "terdaftar" and second_source.keluar_at is None
+
+
+def test_bangsal_admisi_and_discharge_keep_beds_and_unit_scope_consistent(env, monkeypatch):
+    from uuid import uuid4
+
+    from app.database import settings
+    from app.models import AdmisiRawatInap, TempatTidur
+
+    admin, loket, nurse, teacher = client(), client(), client(), client()
+    login(admin, "admin")
+    login(loket, "loket")
+    login(nurse, "perawat")
+    login(teacher, "dosen")
+    base = "/rawat-inap"
+    token = csrf_of(admin, base)
+    unit_data = {"csrf_token": token, "lokasi_id": env["lokasi"], "kode": "B-A", "nama": "Bangsal Uji"}
+    assert nurse.post(f"{base}/bangsal", data={**unit_data, "csrf_token": csrf_of(nurse, base)}).status_code == 403
+    assert admin.post(f"{base}/bangsal", data=unit_data).status_code == 303
+    assert admin.post(f"{base}/bangsal", data=unit_data).status_code == 409
+    ward, = db_rows(env, select(UnitLayanan).where(UnitLayanan.jenis == "rawat_inap"))
+    bed_data = {"csrf_token": token, "unit_id": ward.id, "kode": "BED-01"}
+    assert admin.post(f"{base}/tempat-tidur", data={**bed_data, "unit_id": env["unit"]}).status_code == 422
+    assert admin.post(f"{base}/tempat-tidur", data=bed_data).status_code == 303
+    assert admin.post(f"{base}/tempat-tidur", data={**bed_data, "kode": "BED-02"}).status_code == 303
+    beds = db_rows(env, select(TempatTidur).order_by(TempatTidur.id))
+    assert "2 tersedia dari 2 tempat tidur" in admin.get(base).text
+
+    loket_token = csrf_of(loket, base)
+    admission = {"csrf_token": loket_token, "no_rm": "RM-000001", "tempat_tidur_id": beds[0].id,
+                 "id_permintaan": str(uuid4())}
+    landing = loket.get("/rawat-jalan").text
+    registration = re.search(r'<select id="unit-pendaftaran".*?</select>', landing, re.S).group()
+    assert "Bangsal Uji" not in registration and "Bangsal Uji" in landing
+    assert loket.post("/rawat-jalan", data={"csrf_token": loket_token, "no_rm": "RM-000001",
+                                           "unit_layanan_id": ward.id, "penjamin_id": env["penjamin"]}).status_code == 422
+    monkeypatch.setattr(settings, "batasi_akses_unit", True)
+    assert loket.post(f"{base}/admisi", data=admission).status_code == 404
+    for username in ("loket", "perawat"):
+        staff, = db_rows(env, select(User).where(User.username == username))
+        assert admin.post("/fasilitas/akses-unit", data={
+            "csrf_token": token, "user_id": staff.id, "unit_id": ward.id, "aktif": "true",
+        }).status_code == 303
+    opening = loket.post(f"{base}/admisi", data=admission)
+    assert opening.status_code == 303
+    detail = opening.headers["location"]
+    assert loket.post(f"{base}/admisi", data=admission).headers["location"] == detail
+    assert loket.post(f"{base}/admisi", data={**admission, "no_rm": "RM-000002",
+                                             "id_permintaan": str(uuid4())}).status_code == 409
+    assert loket.post(f"{base}/admisi", data={**admission, "tempat_tidur_id": beds[1].id,
+                                             "id_permintaan": str(uuid4())}).status_code == 409
+    assert len(db_rows(env, select(AdmisiRawatInap))) == 1
+    assert "1 tersedia dari 2 tempat tidur" in nurse.get(base).text
+    assert "Bangsal Uji" not in teacher.get(base).text
+    assert teacher.get(detail).status_code == 404
+    assert detail in nurse.get(f"/pasien/{env['p1']}").text
+    visit = int(detail.rsplit("/", 1)[1])
+    assert f'antrean-kunjungan-{visit}' in admin.get("/rawat-jalan/tabel").text
+    assert f'antrean-kunjungan-{visit}' not in admin.get("/rawat-jalan/tabel?posisi=rawat_jalan").text
+    assert loket.post(f"{detail}/selesai", data={"csrf_token": loket_token}).status_code == 403
+    nurse_token = csrf_of(nurse, detail)
+    chart = f"/pasien/{env['p1']}?kunjungan_id={visit}"
+    vital_url = f"/pasien/{env['p1']}/kunjungan/{visit}/tanda-vital"
+    assert teacher.get(chart).status_code == 404
+    assert chart + "#cppt" in nurse.get(detail).text
+    assert chart + "#cppt" in nurse.get("/rawat-jalan/tabel").text
+    assert 'id="form-soap-utama"' not in loket.get(chart).text
+    html = nurse.get(chart).text
+    assert 'id="form-soap-utama"' in html and 'id="triase"' not in html
+    assert nurse.post(vital_url, data={"csrf_token": nurse_token, "nadi": 72}).status_code == 303
+    soap = {"csrf_token": nurse_token, "pasien_id": env["p1"], "kunjungan_id": visit, "soap_data": json.dumps(DOC)}
+    assert nurse.post("/simpan-soap", data=soap).headers["location"] == chart + "#cppt"
+    assert admin.post(f"/pasien/{env['p1']}/kunjungan/{visit}/diagnosis", data={
+        "csrf_token": token, "versi_icd": "10", "kode_icd": "R69", "keterangan": "Diagnosis inap sintetis",
+    }).status_code == 303
+    assert "Diagnosis inap sintetis" in nurse.get(chart).text
+    assert nurse.post(f"{detail}/selesai", data={"csrf_token": nurse_token}).status_code == 303
+    assert nurse.post(f"{detail}/selesai", data={"csrf_token": nurse_token}).status_code == 409
+    assert "2 tersedia dari 2 tempat tidur" in nurse.get(base).text
+    assert detail in nurse.get(f"{base}?riwayat=true").text
+    record, = db_rows(env, select(Kunjungan).where(Kunjungan.id == visit))
+    admisi, = db_rows(env, select(AdmisiRawatInap))
+    assert record.status == "selesai" and record.keluar_at == admisi.selesai_at
+    assert nurse.post("/simpan-soap", data=soap).status_code == 409
+    assert nurse.post(vital_url, data={"csrf_token": nurse_token, "nadi": 73}).status_code == 409
+    assert "Diagnosis inap sintetis" in nurse.get(chart).text
+
+    assert loket.post(f"{base}/admisi", data={**admission, "no_rm": "RM-000002",
+                                             "id_permintaan": str(uuid4())}).status_code == 303
+
+
+def test_antrean_pasien_unifies_wards_and_parallel_services(env, monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.database import settings
+    from app.models import AdmisiRawatInap, TempatTidur
+
+    async def seed():
+        async with env["Session"]() as db:
+            ward = UnitLayanan(lokasi_id=env["lokasi"], kode="ICU", nama="ICU Uji", jenis="rawat_inap")
+            db.add(ward)
+            await db.flush()
+            bed = TempatTidur(unit_id=ward.id, kode="ICU-01")
+            db.add(bed)
+            await db.flush()
+            now = datetime.now(UTC)
+            first = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"], unit_layanan_id=env["unit"],
+                              poli="Poli Uji", status="selesai", keluar_at=now)
+            second = Kunjungan(pasien_id=env["p2"], lokasi_id=env["lokasi"], unit_layanan_id=env["unit"],
+                               poli="Poli Uji", status="selesai", keluar_at=now)
+            admit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"], unit_layanan_id=ward.id,
+                              poli=ward.nama, jenis="rawat_inap", status="diperiksa")
+            doctor = await db.scalar(select(User).where(User.username == "dokter"))
+            db.add_all([first, second, admit])
+            await db.flush()
+            db.add_all([
+                AdmisiRawatInap(kunjungan_id=admit.id, pasien_id=admit.pasien_id, tempat_tidur_id=bed.id),
+                PermintaanPenunjang(kunjungan_id=first.id, peminta_id=doctor.id,
+                                    jenis="laboratorium", pemeriksaan="Pemeriksaan sintetis"),
+                PermintaanPenunjang(kunjungan_id=second.id, peminta_id=doctor.id,
+                                    jenis="radiologi", pemeriksaan="Pemeriksaan sintetis"),
+            ])
+            await db.commit()
+            return ward.id, admit.id, first.id, second.id
+
+    ward, admit, prior, radiology = asyncio.run(seed())
+    admin, teacher = client(), client()
+    login(admin, "admin")
+    login(teacher, "dosen")
+    path = "/rawat-jalan/tabel"
+    all_rows = admin.get(path).text
+    assert all_rows.count('class="conveyor-row"') == 2
+    assert f'id="antrean-kunjungan-{admit}"' in all_rows
+    assert f'id="antrean-kunjungan-{prior}"' not in all_rows
+    assert f'/pasien/{env["p1"]}?kunjungan_id={prior}' in all_rows
+    assert "Rawat Inap · ICU Uji · ICU-01" in all_rows
+    assert "Penunjang berlangsung" in all_rows
+    assert "Laboratorium · 1 menunggu" in all_rows
+    assert "Radiologi · 1 menunggu" in all_rows
+    lab = admin.get(f"{path}?posisi=laboratorium").text
+    assert f'id="antrean-kunjungan-{admit}"' in lab and f'id="antrean-kunjungan-{radiology}"' not in lab
+    assert 'hx-get="/rawat-jalan/tabel?pekerjaan=laboratorium"' in lab
+    assert "Dirawat" in lab and "Laboratorium · 1 menunggu" in lab
+    combined = admin.get(path, params={"posisi": "rawat_inap", "unit_id": ward, "pekerjaan": "laboratorium"})
+    assert f'id="antrean-kunjungan-{admit}"' in combined.text and "1 pasien ditampilkan" in combined.text
+    assert f'posisi=rawat_inap&amp;unit_id={ward}&amp;pekerjaan=laboratorium' in combined.text
+    empty = admin.get(path, params={"posisi": "rawat_inap", "unit_id": ward, "pekerjaan": "radiologi"})
+    assert "0 pasien ditampilkan" in empty.text
+    assert admin.get(path, params={"posisi": "", "unit_id": "", "pekerjaan": ""}).status_code == 200
+    rad = admin.get(f"{path}?posisi=radiologi").text
+    assert f'id="antrean-kunjungan-{radiology}"' in rad and f'id="antrean-kunjungan-{admit}"' not in rad
+    assert f'id="antrean-kunjungan-{admit}"' in admin.get(f"{path}?posisi=unit:{ward}").text
+    assert "Tidak ada pasien pada posisi ini." in admin.get(f"{path}?posisi=igd").text
+    assert admin.get(f"{path}?posisi=").status_code == 200
+    assert admin.get(f"{path}?posisi=unit:9999").status_code == 404
+    monkeypatch.setattr(settings, "batasi_akses_unit", True)
+    token = csrf_of(admin, "/fasilitas")
+    doc, = db_rows(env, select(User).where(User.username == "dosen"))
+    assert admin.post("/fasilitas/akses-unit", data={
+        "csrf_token": token, "user_id": doc.id, "unit_id": ward, "aktif": "true",
+    }).status_code == 303
+    scoped = teacher.get(path).text
+    assert "ICU-01" in scoped and "Laboratorium · 1 menunggu" not in scoped
+    assert teacher.get(f"{path}?posisi=unit:{env['unit']}").status_code == 404
+    request, = db_rows(env, select(PermintaanPenunjang).where(PermintaanPenunjang.kunjungan_id == radiology))
+    status = f"/penunjang/radiologi/{request.id}/status"
+    assert admin.post(status, data={"csrf_token": token, "status": "diproses"}).status_code == 303
+    assert admin.post(status, data={"csrf_token": token, "status": "selesai",
+                                   "hasil": "Hasil sintetis"}).status_code == 303
+    assert f'id="antrean-kunjungan-{radiology}"' not in admin.get(path).text
+    assert f'id="antrean-kunjungan-{admit}"' in admin.get(path).text
+
+
+def test_pindah_bed_updates_conveyor_and_keeps_admission_history(env, monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.database import settings
+    from app.models import AdmisiRawatInap, PerpindahanRawatInap, TempatTidur
+
+    async def seed():
+        async with env["Session"]() as db:
+            remote = Lokasi(organisasi_id=1, kode="KEDUA", nama="Lokasi Kedua")
+            db.add(remote)
+            await db.flush()
+            wards = [
+                UnitLayanan(lokasi_id=location, kode=code, nama=name, jenis="rawat_inap")
+                for location, code, name in (
+                    (env["lokasi"], "B-A", "Bangsal Awal"), (env["lokasi"], "ICU", "ICU Tujuan"),
+                    (remote.id, "B-B", "Bangsal Lokasi Kedua"),
+                )
+            ]
+            db.add_all(wards)
+            await db.flush()
+            beds = [
+                TempatTidur(unit_id=ward.id, kode=code) for ward, code in
+                ((wards[0], "BED-A"), (wards[1], "BED-B"), (wards[1], "BED-TERISI"), (wards[2], "BED-LUAR"))
+            ]
+            db.add_all(beds)
+            await db.flush()
+            visit_a, visit_b = [
+                Kunjungan(pasien_id=pid, lokasi_id=env["lokasi"], unit_layanan_id=ward.id, poli=ward.nama,
+                           jenis="rawat_inap", status="diperiksa", masuk_at=datetime.now(UTC) - timedelta(hours=2))
+                for pid, ward in ((env["p1"], wards[0]), (env["p2"], wards[1]))
+            ]
+            db.add_all([visit_a, visit_b])
+            await db.flush()
+            db.add_all([
+                AdmisiRawatInap(kunjungan_id=visit.id, pasien_id=visit.pasien_id, tempat_tidur_id=bed.id)
+                for visit, bed in ((visit_a, beds[0]), (visit_b, beds[2]))
+            ])
+            await db.commit()
+            return visit_a.id, [ward.id for ward in wards], [bed.id for bed in beds]
+
+    visit, wards, beds = asyncio.run(seed())
+    admin, nurse, loket = client(), client(), client()
+    login(admin, "admin")
+    login(nurse, "perawat")
+    login(loket, "loket")
+    detail = f"/rawat-inap/admisi/{visit}"
+    route = f"{detail}/pindah"
+    token = csrf_of(admin, detail)
+    data = {"csrf_token": token, "tempat_tidur_id": beds[1], "perpindahan_terakhir": 0,
+            "alasan": "Perpindahan sintetis"}
+    html = admin.get(detail).text
+    assert "ICU Tujuan · BED-B" in html and "BED-TERISI" not in html and "BED-LUAR" not in html
+    panel = admin.get(route)
+    assert panel.status_code == 200 and panel.headers["Cache-Control"] == "no-store"
+    assert "ICU Tujuan · BED-B" in panel.text and "BED-TERISI" not in panel.text and "BED-LUAR" not in panel.text
+    assert "Bangsal Awal · BED-A" in panel.text
+    assert loket.get(route).status_code == 403
+    assert loket.post(route, data={**data, "csrf_token": csrf_of(loket, detail)}).status_code == 403
+    assert admin.post(route, data={**data, "alasan": " "}).status_code == 422
+    assert admin.post(route, data={**data, "tempat_tidur_id": beds[0]}).status_code == 409
+    assert admin.post(route, data={**data, "tempat_tidur_id": beds[2]}).status_code == 409
+    assert admin.post(route, data={**data, "tempat_tidur_id": beds[3]}).status_code == 404
+    monkeypatch.setattr(settings, "batasi_akses_unit", True)
+    nurse_id, = db_rows(env, select(User.id).where(User.username == "perawat"))
+    grants = "/fasilitas/akses-unit"
+    assert admin.post(grants, data={"csrf_token": token, "user_id": nurse_id,
+                                   "unit_id": wards[0], "aktif": "true"}).status_code == 303
+    nurse_data = {**data, "csrf_token": csrf_of(nurse, detail)}
+    assert "BED-B" not in nurse.get(detail).text
+    assert "BED-B" not in nurse.get(route).text
+    antrean = nurse.get("/rawat-jalan").text
+    assert f'data-pindah-antrean="{route}"' in antrean and 'id="panel-pindah-antrean"' in antrean
+    assert nurse.post(route, data=nurse_data).status_code == 404
+    assert admin.post(grants, data={"csrf_token": token, "user_id": nurse_id,
+                                   "unit_id": wards[1], "aktif": "true"}).status_code == 303
+    hasil = nurse.post(route, data=nurse_data, headers={"Accept": "application/json"})
+    assert hasil.status_code == 200 and hasil.json() == {"unit_id": wards[1], "unit": "ICU Tujuan"}
+    assert nurse.post(route, data={**nurse_data, "tempat_tidur_id": beds[0]}).status_code == 409
+
+    html = nurse.get(detail).text
+    assert "Riwayat perpindahan" in html and "Perpindahan sintetis" in html and "Bangsal Awal · BED-A" in html
+    current, = db_rows(env, select(Kunjungan).where(Kunjungan.id == visit))
+    assert current.unit_layanan_id == wards[1] and current.status == "diperiksa"
+    admisi, = db_rows(env, select(AdmisiRawatInap).where(AdmisiRawatInap.kunjungan_id == visit))
+    transfer, = db_rows(env, select(PerpindahanRawatInap))
+    assert admisi.tempat_tidur_id == beds[1]
+    assert (transfer.dari_tempat_tidur_id, transfer.ke_tempat_tidur_id, transfer.petugas_id) == (beds[0], beds[1], nurse_id)
+    path = "/rawat-jalan/tabel"
+    row_id = f'id="antrean-kunjungan-{visit}"'
+    assert row_id not in nurse.get(f"{path}?posisi=unit:{wards[0]}").text
+    queue = nurse.get(f"{path}?posisi=unit:{wards[1]}").text
+    assert row_id in queue and "Rawat Inap · ICU Tujuan · BED-B" in queue and "di posisi ini" in queue
+    beds_page = nurse.get("/rawat-inap").text
+    assert "1 tersedia dari 3 tempat tidur" in beds_page
+    assert nurse.post(f"{detail}/selesai", data={"csrf_token": nurse_data["csrf_token"]}).status_code == 303
+    assert nurse.post(route, data={**nurse_data, "perpindahan_terakhir": transfer.id,
+                                  "tempat_tidur_id": beds[0]}).status_code == 409
+    assert nurse.get(route).status_code == 409
+    assert "Perpindahan sintetis" in nurse.get(detail).text

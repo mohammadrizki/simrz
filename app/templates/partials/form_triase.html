@@ -1,0 +1,14 @@
+<form data-form-triase method="post" action="/rawat-jalan/{{ kunjungan_triase.id }}/triase" class="mt-2 grid max-w-xl gap-2">
+  <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+  <input type="hidden" name="triase_sebelumnya" value="{{ triase_terakhir.id if triase_terakhir else 0 }}">
+  <label class="grid gap-1">Prioritas
+    <select name="prioritas" required class="w-fit rounded-lg border border-ui-control-line p-2">
+      <option value="">Pilih prioritas</option>
+      {% for warna in ('merah', 'kuning', 'hijau') %}<option value="{{ warna }}">{{ warna|capitalize }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="grid gap-1">Catatan penilaian
+    <textarea name="catatan" required maxlength="250" rows="2" class="rounded-lg border border-ui-control-line p-2"></textarea>
+  </label>
+  <button class="w-fit rounded-lg bg-ui-action px-3 py-2 font-semibold text-ui-on-action">Simpan triase</button>
+</form>

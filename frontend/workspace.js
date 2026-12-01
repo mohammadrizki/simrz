@@ -1,7 +1,7 @@
 const sidebarToggle = document.getElementById('workspace-sidebar-toggle');
 const sidebarContent = document.getElementById('workspace-sidebar-content');
-const mobileTrigger = document.getElementById('workspace-open-menu');
-const mobileNav = document.getElementById('workspace-mobile-nav');
+const rightToggle = document.getElementById('workspace-right-toggle');
+const rightContent = document.getElementById('workspace-right-content');
 const account = document.querySelector('.workspace-account');
 const clock = document.getElementById('workspace-clock');
 const desktop = window.matchMedia('(min-width: 1024px)');
@@ -16,36 +16,39 @@ if (sidebarToggle && sidebarContent) {
     sidebarToggle.setAttribute('aria-label', collapsed ? 'Bentangkan navigasi' : 'Lipat navigasi');
   }
 
-  updateSidebar(localStorage.getItem(preference) === 'true');
+  let mobileCollapsed = true;
+  const desktopCollapsed = () => localStorage.getItem(preference) === 'true';
+  function updateForViewport() {
+    updateSidebar(desktop.matches ? desktopCollapsed() : mobileCollapsed);
+  }
+  updateForViewport();
+  desktop.addEventListener('change', updateForViewport);
   sidebarToggle.addEventListener('click', () => {
     const collapsed = !sidebarContent.hidden;
+    if (desktop.matches) localStorage.setItem(preference, String(collapsed));
+    else mobileCollapsed = collapsed;
     updateSidebar(collapsed);
-    localStorage.setItem(preference, String(collapsed));
   });
 }
 
-if (mobileTrigger && mobileNav) {
-  mobileTrigger.addEventListener('click', () => {
-    if (account) account.open = false;
-    mobileNav.showModal();
-    mobileTrigger.setAttribute('aria-expanded', 'true');
-  });
-  mobileNav.addEventListener('click', (event) => {
-    const bounds = mobileNav.getBoundingClientRect();
-    if (event.target === mobileNav &&
-        (event.clientX < bounds.left || event.clientX > bounds.right ||
-         event.clientY < bounds.top || event.clientY > bounds.bottom)) {
-      mobileNav.close();
-    }
-  });
-  mobileNav.addEventListener('close', () => {
-    mobileTrigger.setAttribute('aria-expanded', 'false');
-    if (!desktop.matches) mobileTrigger.focus();
-  });
-  desktop.addEventListener('change', () => {
-    if (desktop.matches && mobileNav.open) mobileNav.close();
-  });
+if (rightToggle && rightContent) {
+  function updateRightPanel(collapsed) {
+    rightContent.hidden = collapsed;
+    rightToggle.setAttribute('aria-expanded', String(!collapsed));
+    rightToggle.setAttribute('aria-label', collapsed ? 'Bentangkan panel kanan' : 'Lipat panel kanan');
+  }
+  rightToggle.addEventListener('click', () => updateRightPanel(!rightContent.hidden));
+  rightContent.addEventListener('workspace:expand-panel', () => updateRightPanel(false));
 }
+
+const themePicker = document.getElementById('workspace-theme');
+themePicker?.addEventListener('change', () => {
+  const theme = themePicker.value;
+  if (!theme) return;
+  document.documentElement.dataset.theme = theme;
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `simrz_theme=${encodeURIComponent(theme)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+});
 
 if (account) {
   document.addEventListener('click', (event) => {

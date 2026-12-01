@@ -1,15 +1,14 @@
 {% if boleh_tulis_resep and terpilih.Kunjungan.status == 'diperiksa' %}
 <aside id="tray-resep-soap" aria-labelledby="judul-tray-resep" hidden
-       class="workspace-right-sidebar min-w-0 rounded-xl border border-slate-200 bg-white">
+       class="min-w-0 rounded-xl border border-slate-200 bg-white">
   <form method="post" action="/farmasi/kunjungan/{{ terpilih.Kunjungan.id }}/resep/batch"
-        class="workspace-right-sidebar-form flex flex-col">
+        class="flex flex-col">
     <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
     <input type="hidden" name="id_permintaan" value="{{ id_permintaan_tray_resep }}">
     <header class="flex items-center justify-between gap-3 border-b border-slate-200 p-4">
       <h2 id="judul-tray-resep" class="font-semibold">Resep dari SOAP</h2>
-      <button type="button" data-tutup-resep class="text-sm font-medium text-slate-700 underline">Tutup</button>
     </header>
-    <div class="grid gap-3 overflow-y-auto p-4 text-sm">
+    <div class="grid gap-3 p-4 text-sm">
       <label class="grid gap-1">Baris obat di bagian P
         <select data-pilihan-resep class="w-full min-w-0 rounded-lg border border-slate-300 p-2"></select>
       </label>

@@ -1,0 +1,34 @@
+<form id="filter-posisi-antrean" method="get" action="/rawat-jalan" aria-label="Filter antrean pasien"
+      class="flex flex-wrap items-end gap-3 rounded-xl border border-ui-line bg-ui-support p-3 text-sm">
+  {% if lokasi_id is not none %}<input type="hidden" name="lokasi_id" value="{{ lokasi_id }}">{% endif %}
+  <label class="grid min-w-0 gap-1 font-medium">Posisi pelayanan
+    <select name="posisi" class="max-w-full rounded-lg border border-ui-control-line p-2">
+      <option value="">Semua posisi</option>
+      {% for key, label in posisi_utama.items() %}
+      <option value="{{ key }}"{% if posisi == key %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% if filter_unit %}
+  <label class="grid min-w-0 gap-1 font-medium">Unit atau bangsal
+    <select name="unit_id" class="max-w-full rounded-lg border border-ui-control-line p-2">
+      <option value="">Semua unit dan bangsal</option>
+      {% for unit, nama_lokasi in filter_unit %}
+      <option value="{{ unit.id }}"{% if unit_id == unit.id %} selected{% endif %}>{{ unit.nama }} · {{ nama_lokasi }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label class="grid min-w-0 gap-1 font-medium">Pekerjaan aktif
+    <select name="pekerjaan" class="max-w-full rounded-lg border border-ui-control-line p-2">
+      <option value="">Semua pasien</option>
+      {% for key, label in posisi_penunjang.items() %}
+      <option value="{{ key }}"{% if pekerjaan == key %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button class="rounded-lg border border-ui-control-line px-3 py-2 font-medium hover:bg-ui-toolbar">Terapkan</button>
+  {% if posisi or unit_id or pekerjaan or tahap or lokasi_id is not none %}
+  <a href="/rawat-jalan" class="px-2 py-2 font-medium text-ui-on-selection underline">Reset filter</a>
+  {% endif %}
+</form>

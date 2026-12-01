@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Dasbor pendidikan · SIMRZ{% endblock %}
+
+{% macro jumlah_telaah(jumlah, id, status) %}
+  {% if boleh_telaah and jumlah %}
+  <a href="/pembimbing/telaah?status={{ status }}&amp;stase_id={{ id }}&amp;aktif={{ 'true' if periode == 'aktif' else 'false' }}" class="font-semibold text-teal-800 underline">{{ jumlah }}</a>
+  {% else %}{{ jumlah }}{% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3">
+  <div>
+    <h1 class="text-xl font-semibold">Dasbor pendidikan</h1>
+    <p class="text-sm text-slate-700">Progres SOAP latihan per stase{% if periode == 'aktif' %} · {{ hari.strftime('%d/%m/%Y') }}{% endif %}</p>
+  </div>
+  <nav aria-label="Periode pendidikan" class="flex gap-3 text-sm font-medium text-teal-800">
+    <a href="/pembimbing/dasbor?periode=aktif" class="underline" {% if periode == 'aktif' %}aria-current="page"{% endif %}>Penempatan aktif</a>
+    <a href="/pembimbing/dasbor?periode=semua" class="underline" {% if periode == 'semua' %}aria-current="page"{% endif %}>Semua penempatan</a>
+  </nav>
+</div>
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-left text-sm tabular-nums">
+    <thead class="bg-slate-50">
+      <tr>
+        <th scope="col" rowspan="2" class="p-3">Stase</th>
+        <th scope="col" rowspan="2" class="p-2 text-right">Mahasiswa</th>
+        <th scope="colgroup" colspan="2" class="p-2 text-center">Penugasan pasien</th>
+        <th scope="colgroup" colspan="4" class="p-2 text-center">Karya SOAP</th>
+        <th scope="col" rowspan="2" class="p-2 pr-3 text-right">Rata-rata nilai</th>
+      </tr>
+      <tr class="border-t border-slate-200">
+        <th scope="col" class="p-2 text-right">Total</th><th scope="col" class="p-2 text-right">Belum mulai</th>
+        <th scope="col" class="p-2 text-right">Draf</th><th scope="col" class="p-2 text-right">Menunggu telaah</th>
+        <th scope="col" class="p-2 text-right">Perlu revisi</th><th scope="col" class="p-2 text-right">Dinilai</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for row in rows %}
+      <tr data-stase="{{ row.id }}">
+        <th scope="row" class="p-3">{{ row.nama }}<span class="block text-xs font-normal text-slate-600">{{ row.penempatan }} penempatan</span></th>
+        <td class="p-2 text-right" data-metrik="mahasiswa">{{ row.mahasiswa }}</td>
+        <td class="p-2 text-right" data-metrik="penugasan">{{ row.penugasan }}</td>
+        <td class="p-2 text-right" data-metrik="belum_mulai">{{ row.belum_mulai }}</td>
+        <td class="p-2 text-right" data-metrik="draf">{{ row.draf }}</td>
+        <td class="p-2 text-right" data-metrik="menunggu">{{ jumlah_telaah(row.menunggu, row.id, 'submitted') }}</td>
+        <td class="p-2 text-right" data-metrik="revisi">{{ jumlah_telaah(row.revisi, row.id, 'revision_requested') }}</td>
+        <td class="p-2 text-right" data-metrik="dinilai">{{ jumlah_telaah(row.dinilai, row.id, 'graded') }}</td>
+        <td class="p-2 pr-3 text-right">
+          {% if row.jumlah_nilai %}
+          <strong>{{ '%.2f'|format(row.rata_rata) }}</strong><span class="block text-xs text-slate-600">{{ row.jumlah_nilai }} nilai</span>
+          {% else %}<span class="text-slate-600">—</span>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="p-4 text-slate-600">Belum ada penempatan pada periode ini.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

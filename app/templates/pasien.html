@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/waktu.html" import waktu_kunjungan %}
-{% from "partials/aksi_kunjungan.html" import aksi_kunjungan, lencana_emergensi with context %}
+{% from "partials/aksi_kunjungan.html" import aksi_kunjungan, formulir, lencana_emergensi with context %}
 
 {% block title %}Pasien{% if pasien %} — {{ pasien.nama_lengkap }}{% endif %} · SIMRZ{% endblock %}
 
@@ -14,7 +14,7 @@
 {% macro konteks(baris) %}
 {% set kunjungan, lokasi, dokter = baris %}
 <dl class="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
-  <div><dt class="text-xs text-slate-600">Lokasi dan unit</dt><dd class="font-medium">{{ lokasi }} · {{ kunjungan.poli or 'Unit belum tercatat' }}</dd></div>
+  <div><dt class="text-xs text-slate-600">Lokasi dan unit</dt><dd class="font-medium">{{ lokasi }} · {% if kunjungan.jenis == 'igd' %}IGD · {% elif kunjungan.jenis == 'rawat_inap' %}Rawat Inap · {% endif %}{{ kunjungan.poli or 'Unit belum tercatat' }}</dd></div>
   <div><dt class="text-xs text-slate-600">DPJP</dt><dd class="font-medium">{{ dokter or 'Belum ditentukan' }}</dd></div>
   <div><dt class="text-xs text-slate-600">Status</dt><dd class="mt-0.5">{{ status_kunjungan(kunjungan.status) }} {{ lencana_emergensi(kunjungan) }}</dd></div>
 </dl>
@@ -33,7 +33,12 @@
       </p>
     </div>
     {% if boleh_daftar %}
+    <div class="flex flex-wrap gap-2">
     <a href="/rawat-jalan?no_rm={{ pasien.no_rm|urlencode }}" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Daftarkan kunjungan</a>
+    {% if boleh_admisi %}
+    <a href="/rawat-inap?no_rm={{ pasien.no_rm|urlencode }}#admisi" class="rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800">Admisi rawat inap</a>
+    {% endif %}
+    </div>
     {% endif %}
   </div>
 
@@ -85,10 +90,25 @@
       <p class="break-all text-xs text-slate-600">{{ waktu_kunjungan(terpilih.Kunjungan.masuk_at) }} · No. {{ terpilih.Kunjungan.no_kunjungan }}</p>
     </div>
     {{ konteks(terpilih) }}
-    {% if boleh_baca and (boleh_tulis or riwayat_triase) %}
+    {% if kunjungan_igd and boleh_baca and (boleh_tulis_triase or riwayat_triase) %}
     {% include "partials/triase_kunjungan.html" %}
     {% endif %}
-    {% if terpilih.Kunjungan.status in ('terdaftar', 'diperiksa') %}
+    {% if kunjungan_igd and boleh_tulis_triase and riwayat_triase and terpilih.Kunjungan.status == 'terdaftar' %}
+    <div class="mt-3">{{ formulir(terpilih.Kunjungan, 'mulai-periksa', 'Mulai pemeriksaan', true) }}</div>
+    {% endif %}
+    {% if kunjungan_igd and boleh_baca and terpilih.Kunjungan.status == 'diperiksa' %}
+    <div class="mt-3">
+      {% if ada_cppt %}
+      {{ formulir(terpilih.Kunjungan, 'selesai', 'Selesaikan kunjungan', true) }}
+      <p id="status-aksi-kunjungan" class="mt-2 text-sm text-red-700" role="alert" hidden>
+        Simpan atau bersihkan draf CPPT sebelum menyelesaikan kunjungan. <a href="#cppt" class="font-semibold underline">Kembali ke CPPT</a>
+      </p>
+      {% else %}
+      <a href="#cppt" class="text-sm font-semibold text-ui-on-selection hover:underline">Catat CPPT sebelum menyelesaikan kunjungan</a>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if not (kunjungan_igd or kunjungan_inap) and terpilih.Kunjungan.status in ('terdaftar', 'diperiksa') %}
     <div class="mt-3 border-t border-slate-200 pt-3">
       <p class="mb-2 text-sm font-semibold">Langkah berikutnya</p>
       <div class="flex flex-wrap items-center gap-3 text-sm">
@@ -109,6 +129,9 @@
       </p>
       {% endif %}
     </div>
+    {% endif %}
+    {% if kunjungan_inap %}
+    <a class="mt-3 inline-block text-sm font-medium text-ui-on-selection underline" href="/rawat-inap/admisi/{{ terpilih.Kunjungan.id }}">Buka admisi</a>
     {% endif %}
     {% if boleh_kelola_dpjp %}
       {% if kandidat_dpjp %}
@@ -153,6 +176,8 @@
   </div>
 </section>
 
+{% include "partials/riwayat_rawat_inap.html" %}
+
 <section aria-labelledby="judul-kunjungan" class="overflow-hidden rounded-xl border border-slate-200 bg-white">
   <h2 id="judul-kunjungan" class="border-b border-slate-200 px-4 py-3 font-semibold">Riwayat kunjungan</h2>
   <div class="overflow-x-auto">
@@ -167,7 +192,7 @@
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-200">
-        {% for kunjungan, lokasi, dokter in riwayat %}
+        {% for kunjungan, lokasi, dokter in riwayat if kunjungan.jenis != 'rawat_inap' %}
         {% set dipilih = terpilih and terpilih.Kunjungan.id == kunjungan.id %}
         <tr{% if dipilih %} class="bg-teal-50/40"{% endif %}>
           <th scope="row" class="px-3 py-3 font-medium sm:px-4">
@@ -178,7 +203,7 @@
           <td class="px-3 py-3 sm:px-4">{{ status_kunjungan(kunjungan.status) }}</td>
           <td class="px-3 py-3 sm:px-4">
             {% if dipilih %}
-            <a href="{% if boleh_baca %}#cppt{% else %}#ringkasan-pasien{% endif %}" aria-current="true" class="text-xs font-semibold text-teal-800 hover:underline">Terbuka</a>
+            <a href="{{ '#cppt' if boleh_baca else '#ringkasan-pasien' }}" aria-current="true" class="text-xs font-semibold text-teal-800 hover:underline">Terbuka</a>
             {% else %}
             <a href="/pasien/{{ pasien.id }}?kunjungan_id={{ kunjungan.id }}" class="text-xs font-semibold text-teal-800 hover:underline sm:text-sm">
               Buka kunjungan<span class="sr-only"> {{ waktu_kunjungan(kunjungan.masuk_at) }} {{ kunjungan.poli or '' }}</span>
@@ -223,8 +248,10 @@
 {% if terpilih and boleh_baca %}
 <div class="space-y-4">
   {% include "partials/pemeriksaan_kunjungan.html" %}
+  {% if not kunjungan_inap %}
   {% include "partials/penunjang_kunjungan.html" %}
   {% include "partials/resep_kunjungan.html" %}
+  {% endif %}
 </div>
 {% endif %}
 {% else %}
@@ -237,7 +264,10 @@
 {% endblock %}
 
 {% block right_sidebar %}
-{% if terpilih and boleh_baca %}
+{% if terpilih and boleh_baca and (boleh_minta_penunjang or boleh_tulis_resep) and terpilih.Kunjungan.status == 'diperiksa' %}
+<div class="workspace-right-sidebar space-y-3" aria-label="Draf permintaan dari SOAP">
   {% include "partials/tray_resep_soap.html" %}
+  {% if boleh_minta_penunjang %}{% include "partials/tray_penunjang_soap.html" %}{% endif %}
+</div>
 {% endif %}
 {% endblock %}

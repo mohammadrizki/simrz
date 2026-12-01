@@ -1,3 +1,4 @@
+{% from "partials/riwayat_hasil_penunjang.html" import hasil_penunjang %}
 {% if permintaan_penunjang or (boleh_minta_penunjang and terpilih.Kunjungan.status == 'diperiksa') %}
 <section id="penunjang" class="scroll-mt-20 space-y-3 rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="judul-penunjang">
   <h2 id="judul-penunjang" class="font-semibold">Penunjang</h2>
@@ -8,12 +9,18 @@
       <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
       <label class="grid gap-1">Layanan
         <select name="jenis" required class="rounded-lg border border-slate-300 p-2">
-          <option value="">Pilih layanan</option><option value="laboratorium">Laboratorium</option><option value="radiologi">Radiologi</option>
+          <option value="">Pilih layanan</option>
+          {% if layanan_aktif.laboratorium %}<option value="laboratorium">Laboratorium</option>{% endif %}
+          {% if layanan_aktif.radiologi %}<option value="radiologi">Radiologi</option>{% endif %}
         </select>
       </label>
-      <label class="grid gap-1">Pemeriksaan
-        <input name="pemeriksaan" maxlength="150" required class="rounded-lg border border-slate-300 p-2">
-      </label>
+      <div data-katalog="/penunjang/katalog" class="min-w-0">
+        <input type="hidden" name="kode_pemeriksaan" data-kode-katalog>
+        <label class="grid gap-1">Pemeriksaan
+          <input data-cari-katalog name="pemeriksaan" maxlength="150" autocomplete="off" required class="min-w-0 rounded-lg border border-slate-300 p-2">
+        </label>
+        <ul data-pilihan-katalog class="mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50" aria-label="Saran katalog pemeriksaan" hidden></ul>
+      </div>
       <button class="w-fit rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Kirim permintaan</button>
     </form>
   </details>
@@ -26,15 +33,17 @@
         {% for order, petugas in permintaan_penunjang %}
         <tr>
           <td class="py-2 pr-3">{{ order.jenis|capitalize }}</td>
-          <td class="pr-3">{{ order.pemeriksaan }}</td>
+          <td class="pr-3">{{ order.pemeriksaan }}
+            {% if order.kode_pemeriksaan %}<span class="block text-xs text-slate-600">{{ order.kode_pemeriksaan }}</span>{% endif %}
+            {% include "partials/informasi_penunjang.html" %}
+          </td>
           <td class="pr-3">{{ waktu_kunjungan(order.dibuat_at) }}</td>
           <td class="pr-3">{{ order.status|capitalize }}</td>
           <td class="pr-3">
             {% if order.hasil is not none %}
             <details>
               <summary class="cursor-pointer font-medium text-teal-800">Lihat hasil</summary>
-              <p class="mt-1 text-xs text-slate-600">{{ petugas }} · {{ waktu_kunjungan(order.hasil_at) }}</p>
-              <p class="mt-2 whitespace-pre-wrap break-words">{{ order.hasil }}</p>
+              {{ hasil_penunjang(order, petugas, amendemen_penunjang.get(order.id, [])) }}
             </details>
             {% elif order.status == 'selesai' %}
             <span class="text-slate-600">Hasil belum tercatat</span>
@@ -43,7 +52,7 @@
             {% endif %}
           </td>
           <td>
-            {% if boleh_minta_penunjang and order.status == 'menunggu' %}
+            {% if boleh_batal_penunjang and order.status == 'menunggu' %}
             <form data-aksi-tahap method="post" action="/penunjang/{{ order.id }}/batal">
               <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
               <button class="font-medium text-red-800 underline">Batalkan</button>

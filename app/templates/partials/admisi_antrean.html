@@ -1,0 +1,26 @@
+<p class="font-semibold">{{ pasien.nama_lengkap }} · No. RM {{ pasien.no_rm }}</p>
+<p>Posisi asal <strong data-posisi-asal>{{ 'IGD' if asal.jenis == 'igd' else 'Rawat Jalan' }}{% if asal.poli %} · {{ asal.poli }}{% endif %}</strong></p>
+{% if tempat_tersedia %}
+<form action="/rawat-inap/admisi" method="post" data-form-admisi class="grid gap-3">
+  <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+  <input type="hidden" name="id_permintaan" value="{{ id_permintaan }}">
+  <input type="hidden" name="no_rm" value="{{ pasien.no_rm }}">
+  <input type="hidden" name="kunjungan_asal_id" value="{{ asal.id }}">
+  <label class="grid gap-1">Bangsal dan tempat tidur tujuan
+    <select name="tempat_tidur_id" required class="rounded-lg border border-ui-control-line p-2">
+      <option value="">Pilih tempat tidur</option>
+      {% for tujuan, bangsal in tempat_tersedia %}
+      <option value="{{ tujuan.id }}">{{ bangsal }} · {{ tujuan.kode }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="grid gap-1">Alasan admisi
+    <textarea name="alasan_admisi" required maxlength="250" rows="3" class="rounded-lg border border-ui-control-line p-2"></textarea>
+  </label>
+  <p data-ringkasan-pindah aria-live="polite" class="font-semibold" hidden></p>
+  <p class="text-ui-muted">Konfirmasi akan mengakhiri kunjungan asal dan mencatat admisi rawat inap.</p>
+  <button class="rounded-lg bg-ui-action px-3 py-2 font-semibold text-ui-on-action hover:bg-ui-action-hover disabled:opacity-60" type="submit">Konfirmasi admisi</button>
+</form>
+{% else %}
+<p>Tidak ada tempat tidur tersedia dalam cakupan Anda di lokasi ini.</p>
+{% endif %}

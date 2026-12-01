@@ -2,17 +2,18 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import verify_csrf
 from app.database import get_db
-from app.models import BatchStokObat, KatalogObat, Lokasi, MutasiStokObat, StokObat, UnitLayanan, User
+from app.models import BatchStokObat, KatalogObat, Kunjungan, Lokasi, MutasiStokObat, Resep, ReturObat, StokObat, UnitLayanan, User
 from app.routers.farmasi import petugas_farmasi
 from app.services import cakupan_petugas as cakupan
+from app.services.workflow import log
 from app.templating import templates
 
 router = APIRouter(prefix="/farmasi/stok")
@@ -119,20 +120,31 @@ async def terima_stok(
 
 @router.get("/{stok_id}/mutasi", response_class=HTMLResponse)
 async def riwayat(
-    request: Request, stok_id: int, user: User = Depends(petugas_farmasi), db: AsyncSession = Depends(get_db),
+    request: Request, stok_id: int, sebelum: Annotated[int | None, Query(gt=0)] = None,
+    user: User = Depends(petugas_farmasi), db: AsyncSession = Depends(get_db),
 ):
     stok = await db.scalar(select(StokObat).where(StokObat.id == stok_id, cakupan.unit_diizinkan(StokObat.unit_id, user)))
     if stok is None:
         raise HTTPException(404, "Stok obat tidak ditemukan.")
-    rows = (await db.execute(
-        select(MutasiStokObat, User.nama_lengkap, BatchStokObat.nomor_batch)
+    resep_diizinkan = (
+        select(Resep.id).join(Kunjungan, Kunjungan.id == Resep.kunjungan_id)
+        .where(cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
+    )
+    query = (
+        select(MutasiStokObat, User.nama_lengkap, BatchStokObat.nomor_batch,
+               MutasiStokObat.resep_id.in_(resep_diizinkan))
         .join(User, User.id == MutasiStokObat.petugas_id)
         .outerjoin(BatchStokObat, BatchStokObat.id == MutasiStokObat.batch_id)
-        .where(MutasiStokObat.stok_id == stok_id).order_by(MutasiStokObat.id.desc()).limit(100)
-    )).all()
+        .where(MutasiStokObat.stok_id == stok_id).order_by(MutasiStokObat.id.desc()).limit(101)
+    )
+    if sebelum is not None:
+        query = query.where(MutasiStokObat.id < sebelum)
+    rows = (await db.execute(query)).all()
     return templates.TemplateResponse(
         request=request, name="mutasi_stok_obat.html",
-        context={"active_menu": "farmasi", "stok": stok, "rows": rows}, headers={"Cache-Control": "no-store"},
+        context={"active_menu": "farmasi", "stok": stok, "rows": rows[:100], "sebelum": sebelum,
+                 "berikut": rows[99].MutasiStokObat.id if len(rows) > 100 else None},
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -211,4 +223,88 @@ async def simpan_opname(
         if await db.scalar(select(MutasiStokObat.id).where(MutasiStokObat.id_permintaan == id_permintaan)):
             raise HTTPException(409, "Nomor stok opname sudah digunakan.") from None
         raise
+    return RedirectResponse(tujuan, status_code=303)
+
+
+def kueri_penyerahan(stok_id: int, mutasi_id: int, user: User):
+    return (
+        select(MutasiStokObat, BatchStokObat.nomor_batch, Kunjungan.pasien_id)
+        .join(BatchStokObat, BatchStokObat.id == MutasiStokObat.batch_id)
+        .join(Resep, Resep.id == MutasiStokObat.resep_id)
+        .join(Kunjungan, Kunjungan.id == Resep.kunjungan_id)
+        .where(
+            MutasiStokObat.id == mutasi_id, MutasiStokObat.stok_id == stok_id,
+            MutasiStokObat.perubahan < 0, Resep.status == "diserahkan",
+            cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user),
+        )
+    )
+
+
+@router.get("/{stok_id}/mutasi/{mutasi_id}/retur", response_class=HTMLResponse)
+async def formulir_retur(
+    request: Request, stok_id: int, mutasi_id: int,
+    user: User = Depends(petugas_farmasi), db: AsyncSession = Depends(get_db),
+):
+    stok = await db.scalar(select(StokObat).where(StokObat.id == stok_id, cakupan.unit_diizinkan(StokObat.unit_id, user)))
+    if stok is None:
+        raise HTTPException(404, "Stok obat tidak ditemukan.")
+    penyerahan = (await db.execute(kueri_penyerahan(stok_id, mutasi_id, user))).one_or_none()
+    if penyerahan is None:
+        raise HTTPException(404, "Penyerahan obat tidak ditemukan.")
+    riwayat = (await db.execute(
+        select(ReturObat, User.nama_lengkap).join(User, User.id == ReturObat.petugas_id)
+        .where(ReturObat.mutasi_id == mutasi_id).order_by(ReturObat.id.desc())
+    )).all()
+    mutasi, nomor_batch, _ = penyerahan
+    return templates.TemplateResponse(
+        request=request, name="retur_obat.html",
+        context={"active_menu": "farmasi", "stok": stok, "mutasi": mutasi, "nomor_batch": nomor_batch,
+                 "riwayat": riwayat, "sisa": -mutasi.perubahan - sum(retur.jumlah for retur, _ in riwayat),
+                 "id_permintaan": uuid4()},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/{stok_id}/mutasi/{mutasi_id}/retur", dependencies=[Depends(verify_csrf)])
+async def simpan_retur(
+    request: Request, stok_id: int, mutasi_id: int, jumlah: Annotated[int, Form(gt=0, le=BATAS_SALDO)],
+    alasan: Annotated[str, Form(max_length=200)], id_permintaan: Annotated[UUID, Form()],
+    user: User = Depends(petugas_farmasi), db: AsyncSession = Depends(get_db),
+):
+    alasan = alasan.strip()
+    if not alasan:
+        raise HTTPException(422, "Isi alasan penerimaan retur.")
+    # Serialize returns against the same stock row before summing prior returns.
+    kunci = await db.scalar(update(StokObat).where(
+        StokObat.id == stok_id, cakupan.unit_diizinkan(StokObat.unit_id, user),
+    ).values(saldo=StokObat.saldo).returning(StokObat.id))
+    if kunci is None:
+        raise HTTPException(404, "Stok obat tidak ditemukan.")
+    penyerahan = (await db.execute(kueri_penyerahan(stok_id, mutasi_id, user))).one_or_none()
+    if penyerahan is None:
+        raise HTTPException(404, "Penyerahan obat tidak ditemukan.")
+    tujuan = f"/farmasi/stok/{stok_id}/mutasi/{mutasi_id}/retur"
+    sebelumnya = await db.scalar(select(ReturObat).where(ReturObat.id_permintaan == id_permintaan))
+    if sebelumnya is not None:
+        if (sebelumnya.mutasi_id, sebelumnya.petugas_id, sebelumnya.jumlah, sebelumnya.alasan) != (
+                mutasi_id, user.id, jumlah, alasan):
+            raise HTTPException(409, "Nomor retur sudah digunakan.")
+        return RedirectResponse(tujuan, status_code=303)
+    mutasi, _, pasien_id = penyerahan
+    sudah_diretur = await db.scalar(select(func.coalesce(func.sum(ReturObat.jumlah), 0))
+                                    .where(ReturObat.mutasi_id == mutasi_id))
+    if sudah_diretur + jumlah > -mutasi.perubahan:
+        raise HTTPException(409, "Jumlah retur melebihi sisa penyerahan batch ini.")
+    retur = ReturObat(mutasi_id=mutasi_id, petugas_id=user.id, jumlah=jumlah,
+                     alasan=alasan, id_permintaan=id_permintaan)
+    db.add(retur)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        if await db.scalar(select(ReturObat.id).where(ReturObat.id_permintaan == id_permintaan)):
+            raise HTTPException(409, "Nomor retur sudah digunakan.") from None
+        raise
+    await log(db, user, "create", "retur_obat", retur.id, pasien_id, request.client.host if request.client else None)
+    await db.commit()
     return RedirectResponse(tujuan, status_code=303)

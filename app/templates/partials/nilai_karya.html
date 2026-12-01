@@ -1,0 +1,23 @@
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% if penilaian %}
+{% set hasil, nama_rubrik, penilai = penilaian %}
+<section class="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="judul-nilai-karya">
+  <h2 id="judul-nilai-karya" class="font-semibold">Hasil penilaian</h2>
+  <p class="text-lg font-semibold">{{ hasil.nilai_akhir }} / 100</p>
+  <p class="text-sm text-slate-600">{{ nama_rubrik }} · {{ penilai }} · Versi {{ hasil.versi }} · {{ waktu_kunjungan(hasil.created_at) }}</p>
+  {% if hasil.umpan_balik_tiptap %}
+  <div class="prose prose-sm max-w-none break-words">{{ hasil.umpan_balik_tiptap|tiptap_html }}</div>
+  {% endif %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead><tr><th scope="col">Kriteria</th><th scope="col">Skor</th><th scope="col">Komentar</th></tr></thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for skor, kriteria in rincian_nilai %}
+        <tr><th scope="row" class="py-2 pr-3">{{ kriteria.nama }}</th><td class="pr-3">{{ skor.skor }} / {{ kriteria.skor_maks }}</td>
+          <td class="whitespace-pre-wrap break-words">{{ skor.komentar or "—" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}

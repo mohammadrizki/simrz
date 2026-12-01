@@ -1,8 +1,10 @@
 import './style.css';
 import './workspace.js';
+import './rubrik-pendidikan.js';
 import './pasien-tray.js';
-import './katalog-obat.js';
+import './saran-katalog.js';
 import { pasangSaranIcd } from './saran-icd.js';
+import { ParameterPenunjang, PickerPenunjang, pasangPenunjangSoap } from './penunjang-soap.js';
 import { pasangTrayResep } from './resep-soap.js';
 import 'preline';
 import htmx from 'htmx.org';
@@ -64,13 +66,30 @@ function sisipkanTandaVital(editor, tombol) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const latihan = document.getElementById('form-soap-latihan');
+  if (latihan) {
+    const editor = new Editor({
+      element: latihan.querySelector('[data-editor-latihan]'),
+      extensions: [StarterKit],
+      content: JSON.parse(latihan.querySelector('[data-isi-latihan]').textContent),
+      editorProps: {
+        attributes: { class: 'prose prose-sm max-w-none min-h-64 p-4 focus:outline-none', 'aria-label': 'SOAP latihan' },
+      },
+    });
+    const siapkan = () => { latihan.elements.konten.value = JSON.stringify(editor.getJSON()); };
+    editor.on('update', siapkan);
+    latihan.addEventListener('submit', siapkan);
+    siapkan();
+    latihan.querySelectorAll('button[type="submit"]').forEach((button) => { button.disabled = false; });
+  }
+
   const editorElement = document.querySelector('#tiptap-soap-editor');
   const hiddenInput = document.querySelector('#soap-json-input');
 
   if (editorElement) {
     const editor = new Editor({
       element: editorElement,
-      extensions: [StarterKit],
+      extensions: [StarterKit, ParameterPenunjang, PickerPenunjang],
       content: '',
       editorProps: {
         attributes: {
@@ -90,6 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     pasangSaranIcd(editor, document.getElementById('saran-icd'));
     pasangTrayResep(editor, document.getElementById('tray-resep-soap'));
+    pasangPenunjangSoap(editor, document.getElementById('tray-penunjang-soap'));
 
     // Tombol format dasar
     document.querySelector('[data-cmd="bold"]')?.addEventListener('click', () => {
@@ -155,7 +175,7 @@ document.addEventListener('click', (e) => {
 // Pintasan keyboard desktop macOS: Cmd+K untuk pencarian pasien cepat
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-    const searchInput = document.getElementById('global-patient-search');
+    const searchInput = document.getElementById('cari-pasien-antrean') || document.getElementById('global-patient-search');
     if (searchInput && !document.querySelector('#workspace-mobile-nav[open]')) {
       e.preventDefault();
       searchInput.focus();

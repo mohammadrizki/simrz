@@ -1,0 +1,13 @@
+{% if order.keterangan or order.informasi_klinis %}
+<details class="mt-1 text-xs">
+  <summary class="cursor-pointer font-medium text-teal-800">Informasi permintaan</summary>
+  <dl class="space-y-2 pt-2">
+    {% if order.keterangan %}
+    <div><dt class="font-semibold">Keterangan</dt><dd class="whitespace-pre-wrap break-words">{{ order.keterangan }}</dd></div>
+    {% endif %}
+    {% if order.informasi_klinis %}
+    <div><dt class="font-semibold">Informasi klinis</dt><dd class="whitespace-pre-wrap break-words">{{ order.informasi_klinis }}</dd></div>
+    {% endif %}
+  </dl>
+</details>
+{% endif %}

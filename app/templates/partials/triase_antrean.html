@@ -1,0 +1,6 @@
+<p class="font-semibold">{{ pasien.nama_lengkap }} · No. RM {{ pasien.no_rm }}</p>
+<p>IGD{% if kunjungan_triase.poli %} · {{ kunjungan_triase.poli }}{% endif %}</p>
+{% if triase_terakhir %}
+<p>Prioritas saat ini <strong>{{ triase_terakhir.prioritas|capitalize }}</strong></p>
+{% endif %}
+{% include "partials/form_triase.html" %}

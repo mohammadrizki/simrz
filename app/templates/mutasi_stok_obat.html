@@ -8,13 +8,17 @@
   <table class="w-full text-left text-sm">
     <thead><tr><th scope="col" class="p-3">Waktu</th><th scope="col">Perubahan</th><th scope="col">Batch</th><th scope="col">Petugas</th><th scope="col">Referensi</th></tr></thead>
     <tbody class="divide-y divide-slate-200">
-      {% for item, petugas, nomor_batch in rows %}
+      {% for item, petugas, nomor_batch, boleh_retur in rows %}
       <tr><td class="p-3">{{ waktu_kunjungan(item.dibuat_at) }}</td>
         <td class="pr-3">{{ '%+d'|format(item.perubahan) }} {{ stok.satuan }}</td><td class="pr-3">{{ nomor_batch or "—" }}</td><td class="pr-3">{{ petugas }}</td>
         <td class="pr-3">{% if item.saldo_hitung is not none %}
           <strong>Stok opname</strong> · {{ item.saldo_hitung - item.perubahan }} → {{ item.saldo_hitung }} {{ stok.satuan }}
           <span class="block">{{ item.catatan }}</span>
-          {% else %}{{ 'Resep #' ~ item.resep_id if item.resep_id else item.catatan }}{% endif %}</td>
+          {% else %}{{ 'Resep #' ~ item.resep_id if item.resep_id else item.catatan }}{% endif %}
+          {% if item.batch_id and boleh_retur %}
+          <a href="/farmasi/stok/{{ stok.id }}/mutasi/{{ item.id }}/retur" class="block text-teal-800 underline">Retur obat</a>
+          {% endif %}
+        </td>
       </tr>
       {% else %}
       <tr><td colspan="5" class="p-4">Belum ada mutasi.</td></tr>
@@ -22,4 +26,10 @@
     </tbody>
   </table>
 </div>
+{% if sebelum or berikut %}
+<nav aria-label="Halaman mutasi" class="flex flex-wrap gap-3 text-sm text-teal-800">
+  {% if sebelum %}<a href="/farmasi/stok/{{ stok.id }}/mutasi" class="underline">Mutasi terbaru</a>{% endif %}
+  {% if berikut %}<a href="/farmasi/stok/{{ stok.id }}/mutasi?sebelum={{ berikut }}" class="underline">Mutasi lebih lama</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

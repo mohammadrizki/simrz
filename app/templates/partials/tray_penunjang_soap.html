@@ -1,0 +1,28 @@
+<section id="tray-penunjang-soap" aria-labelledby="judul-tray-penunjang" hidden
+         class="min-w-0 rounded-xl border border-slate-200 bg-white">
+  <form method="post" action="/penunjang/kunjungan/{{ terpilih.Kunjungan.id }}/soap" class="text-sm">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="id_permintaan" value="{{ id_permintaan_penunjang_soap }}">
+    <header class="flex items-center justify-between gap-3 border-b border-slate-200 p-4">
+      <h2 id="judul-tray-penunjang" class="font-semibold">Penunjang dari SOAP</h2>
+    </header>
+    <div class="space-y-4 p-4">
+      {% for jenis in ('laboratorium', 'radiologi') if layanan_aktif[jenis] %}
+      <fieldset data-jenis="{{ jenis }}" class="space-y-2" hidden>
+        <legend class="font-semibold">{{ jenis|capitalize }}</legend>
+        <ul class="flex flex-wrap gap-1" aria-label="Parameter {{ jenis }}"></ul>
+        <label class="grid gap-1">Keterangan
+          <textarea name="keterangan_{{ jenis }}" maxlength="500" rows="2" class="rounded-lg border border-slate-300 p-2"></textarea>
+        </label>
+        <label class="grid gap-1">Informasi klinis
+          <textarea name="informasi_klinis_{{ jenis }}" maxlength="1000" rows="2" class="rounded-lg border border-slate-300 p-2"></textarea>
+        </label>
+      </fieldset>
+      {% endfor %}
+    </div>
+    <footer class="space-y-2 border-t border-slate-200 p-4">
+      <p role="status" class="text-slate-700"></p>
+      <button type="submit" class="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Kirim pemeriksaan</button>
+    </footer>
+  </form>
+</section>

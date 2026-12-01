@@ -6,10 +6,14 @@ from app.database import Base
 
 class Organisasi(Base):
     __tablename__ = "organisasi"
-    __table_args__ = (CheckConstraint("id = 1", name="ck_organisasi_tunggal"),)
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_organisasi_tunggal"),
+        CheckConstraint("profil IN ('umum', 'praktik_mandiri', 'klinik')", name="ck_organisasi_profil"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     nama: Mapped[str] = mapped_column(String(100))
+    profil: Mapped[str] = mapped_column(String(20), server_default="umum")
 
 
 class Lokasi(Base):
@@ -20,6 +24,9 @@ class Lokasi(Base):
     organisasi_id: Mapped[int] = mapped_column(ForeignKey("organisasi.id"))
     kode: Mapped[str] = mapped_column(String(30))
     nama: Mapped[str] = mapped_column(String(100))
+    aktif_laboratorium: Mapped[bool | None]
+    aktif_radiologi: Mapped[bool | None]
+    aktif_farmasi: Mapped[bool | None]
 
 
 class UnitLayanan(Base):
@@ -27,12 +34,14 @@ class UnitLayanan(Base):
     __table_args__ = (
         UniqueConstraint("lokasi_id", "kode", name="uq_unit_layanan_lokasi_kode"),
         UniqueConstraint("id", "lokasi_id", name="uq_unit_layanan_id_lokasi"),
+        CheckConstraint("jenis IN ('rawat_jalan', 'rawat_inap', 'igd')", name="ck_unit_layanan_jenis"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     lokasi_id: Mapped[int] = mapped_column(ForeignKey("lokasi.id"), index=True)
     kode: Mapped[str] = mapped_column(String(30))
     nama: Mapped[str] = mapped_column(String(100))
+    jenis: Mapped[str] = mapped_column(String(20), server_default="rawat_jalan")
 
 
 class Penjamin(Base):

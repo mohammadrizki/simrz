@@ -10,7 +10,8 @@ from app.models.pemeriksaan import Diagnosis, TandaVital
 from app.models.duplikat import TautanIdentitas, TinjauanDuplikat
 from app.models.katalog_icd import KatalogICD
 from app.models.triase import Triase
-from app.models.penunjang import PermintaanPenunjang
+from app.models.penunjang import AmendemenHasilPenunjang, KatalogPemeriksaan, PermintaanPenunjang
 from app.models.resep import Resep, TelaahResep
 from app.models.katalog_obat import KatalogObat
-from app.models.stok_obat import BatchStokObat, MutasiStokObat, StokObat
+from app.models.stok_obat import BatchStokObat, MutasiStokObat, ReturObat, StokObat
+from app.models.rawat_inap import AdmisiRawatInap, PerpindahanRawatInap, TempatTidur

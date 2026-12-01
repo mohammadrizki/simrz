@@ -1,0 +1,20 @@
+{% if riwayat_inap %}
+<section id="riwayat-rawat-inap" class="scroll-mt-20 overflow-hidden rounded-xl border border-slate-200 bg-white">
+  <h2 class="border-b border-slate-200 px-4 py-3 font-semibold">Riwayat rawat inap</h2>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-50"><tr><th scope="col" class="p-3">Masuk</th><th scope="col">Bangsal dan lokasi</th><th scope="col">Tempat tidur</th><th scope="col">Status</th><th scope="col">Admisi</th></tr></thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for admisi, visit, bed, ward, lokasi in riwayat_inap %}
+        <tr><th scope="row" class="p-3">{{ waktu_kunjungan(visit.masuk_at) }}</th>
+          <td class="pr-3">{{ ward.nama }} · {{ lokasi.nama }}</td><td class="pr-3">{{ bed.kode }}</td>
+          <td class="pr-3">{% if admisi.selesai_at %}Selesai · {{ waktu_kunjungan(admisi.selesai_at) }}{% else %}Dirawat{% endif %}</td>
+          <td class="pr-3"><a href="/rawat-inap/admisi/{{ visit.id }}" class="font-medium text-teal-800 underline">Buka admisi</a>
+            {% if boleh_baca %}<a href="/pasien/{{ pasien.id }}?kunjungan_id={{ visit.id }}#cppt" class="block font-medium text-ui-on-selection underline">Buka catatan klinis</a>{% endif %}
+          </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}

@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AuditLog, CatatanSOAP, Kunjungan, User
+from app.models import AuditLog, CatatanSOAP, Kunjungan, Triase, User
 from app.services.cakupan_petugas import unit_diizinkan
 
 STATUS_AKTIF = ("terdaftar", "diperiksa")
@@ -16,9 +16,15 @@ _TAHAP_ASAL = {
 }
 
 
-async def ubah_tahap_rawat_jalan(db: AsyncSession, user: User, kunjungan_id: int, tahap: str) -> int | None:
+async def ubah_tahap_kunjungan(db: AsyncSession, user: User, kunjungan_id: int, tahap: str) -> int | None:
+    jenis_diizinkan = Kunjungan.jenis == "rawat_jalan"
+    if tahap == "diperiksa":
+        triase_tersimpan = select(Triase.id).where(Triase.kunjungan_id == Kunjungan.id).correlate(Kunjungan).exists()
+        jenis_diizinkan = or_(jenis_diizinkan, (Kunjungan.jenis == "igd") & triase_tersimpan)
+    elif tahap == "selesai":
+        jenis_diizinkan = Kunjungan.jenis.in_(("rawat_jalan", "igd"))
     perubahan = update(Kunjungan).where(
-        Kunjungan.id == kunjungan_id, Kunjungan.jenis == "rawat_jalan",
+        Kunjungan.id == kunjungan_id, jenis_diizinkan,
         Kunjungan.status == _TAHAP_ASAL[tahap], unit_diizinkan(Kunjungan.unit_layanan_id, user),
     )
     if tahap == "selesai":
@@ -51,12 +57,29 @@ def cppt_pertama():
     )
 
 
-def kronologi(kunjungan: Kunjungan, mulai_periksa: datetime | None, cppt_awal: datetime | None):
-    tahap = [("Terdaftar", kunjungan.masuk_at, "Kunjungan didaftarkan")]
+def triase_pertama():
+    return (
+        select(func.min(Triase.dicatat_at))
+        .where(Triase.kunjungan_id == Kunjungan.id)
+        .correlate(Kunjungan)
+        .scalar_subquery()
+    )
+
+
+def kronologi(
+    kunjungan: Kunjungan, mulai_periksa: datetime | None, cppt_awal: datetime | None,
+    triase_awal: datetime | None,
+):
+    inap = kunjungan.jenis == "rawat_inap"
+    tahap = [("Admisi", kunjungan.masuk_at, "Pasien masuk rawat inap")] if inap else [
+        ("Terdaftar", kunjungan.masuk_at, "Kunjungan didaftarkan"),
+    ]
+    if triase_awal is not None:
+        tahap.append(("Triase", triase_awal, "Triase pertama dicatat"))
     if mulai_periksa is not None:
         tahap.append(("Diperiksa", mulai_periksa, "Pemeriksaan dimulai"))
     if cppt_awal is not None:
-        tahap.append(("CPPT tersimpan" if mulai_periksa else "Diperiksa", cppt_awal, "CPPT pertama dicatat"))
+        tahap.append(("CPPT tersimpan" if mulai_periksa or inap else "Diperiksa", cppt_awal, "CPPT pertama dicatat"))
     if kunjungan.status in ("selesai", "batal"):
         tahap.append((
             kunjungan.status.capitalize(), kunjungan.keluar_at,

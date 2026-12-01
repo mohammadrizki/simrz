@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "partials/riwayat_hasil_penunjang.html" import hasil_penunjang %}
+
+{% block title %}Amendemen hasil · SIMRZ{% endblock %}
+{% block content %}
+<section class="max-w-2xl space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+  <h1 class="text-xl font-semibold">Amendemen hasil {{ jenis|capitalize }}</h1>
+  <p class="text-sm">{{ pasien.nama_lengkap }} · {{ pasien.no_rm }} · {{ order.pemeriksaan }}</p>
+  {% include "partials/informasi_penunjang.html" %}
+  <div class="rounded-lg border border-slate-200 p-3 text-sm">
+    {{ hasil_penunjang(order, penerbit, riwayat) }}
+  </div>
+  <form method="post" class="grid gap-3 text-sm">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="versi_awal" value="{{ riwayat[0].AmendemenHasilPenunjang.id if riwayat else 0 }}">
+    <label class="grid gap-1">Hasil lengkap setelah koreksi
+      <textarea name="hasil" required maxlength="5000" rows="8" class="rounded-lg border border-slate-300 p-2">{{ riwayat[0].AmendemenHasilPenunjang.hasil if riwayat else order.hasil }}</textarea>
+    </label>
+    <label class="grid gap-1">Alasan amendemen
+      <textarea name="alasan" required maxlength="500" rows="3" class="rounded-lg border border-slate-300 p-2"></textarea>
+    </label>
+    <div class="flex flex-wrap items-center gap-3">
+      <button class="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Terbitkan amendemen</button>
+      <a href="/penunjang/{{ jenis }}?riwayat=true" class="text-teal-800 underline">Kembali ke riwayat</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

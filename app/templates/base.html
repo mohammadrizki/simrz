@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="{{ tema_preline(request) }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -17,11 +17,15 @@
 {% if klinis or loket %}{% set layanan = layanan + [('rawat_jalan', '/rawat-jalan', 'Antrean Pasien')] %}{% endif %}
 {% if loket %}{% set layanan = layanan + [('pendaftaran', '/pendaftaran', 'Pendaftaran')] %}{% endif %}
 {% if klinis or loket %}{% set layanan = layanan + [('poli', '/pasien', 'Pasien')] %}{% endif %}
-{% if staf %}{% set layanan = layanan + [('igd', '/igd', 'IGD'), ('rawat_inap', '/rawat-inap', 'Rawat Inap')] %}{% endif %}
+{% if staf %}{% set layanan = layanan + [('igd', '/igd', 'IGD')] %}{% endif %}
+{% if klinis or loket %}{% set layanan = layanan + [('rawat_inap', '/rawat-inap', 'Rawat Inap')] %}{% endif %}
 {% if role in ('admin', 'pharmacist') %}{% set layanan = layanan + [('farmasi', '/farmasi', 'Farmasi')] %}{% endif %}
 {% if role in ('admin', 'laboratorium') %}{% set layanan = layanan + [('laboratorium', '/penunjang/laboratorium', 'Laboratorium')] %}{% endif %}
 {% if role in ('admin', 'radiologi') %}{% set layanan = layanan + [('radiologi', '/penunjang/radiologi', 'Radiologi')] %}{% endif %}
 {% set pendidikan = [('mahasiswa', '/mahasiswa', 'Pasien Saya')] if role == 'student' else ([('akses', '/pembimbing/akses', 'Akses Chart Mahasiswa')] if pembimbing else []) %}
+{% if role == 'teacher' %}{% set pendidikan = pendidikan + [('telaah', '/pembimbing/telaah', 'Telaah karya')] %}{% endif %}
+{% if role == 'admin' %}{% set pendidikan = pendidikan + [('administrasi_pendidikan', '/pendidikan/admin', 'Administrasi pendidikan')] %}{% endif %}
+{% if pembimbing %}{% set pendidikan = pendidikan + [('dasbor_pendidikan', '/pembimbing/dasbor', 'Dasbor pendidikan')] %}{% endif %}
 {% set pengaturan = [('fasilitas', '/fasilitas', 'Master Fasilitas'), ('tinjauan_identitas', '/tinjauan-identitas', 'Tinjauan Identitas')] if role == 'admin' else [] %}
 {% set pintasan = layanan[:3] if klinis or loket else (pendidikan if role == 'student' else ([('farmasi', '/farmasi', 'Farmasi')] if role == 'pharmacist' else [])) %}
 
@@ -47,10 +51,6 @@
   <a class="workspace-skip" href="#workspace-main">Lewati ke konten</a>
   <header class="workspace-topbar">
     <div class="workspace-brand-group">
-      <button type="button" class="workspace-button workspace-mobile-menu" id="workspace-open-menu"
-        aria-label="Buka navigasi" aria-haspopup="dialog" aria-controls="workspace-mobile-nav" aria-expanded="false">
-        <span class="workspace-menu-icon" aria-hidden="true"></span>
-      </button>
       <a href="{{ beranda }}" class="workspace-brand"><span class="workspace-mark" aria-hidden="true"></span>SIMRZ</a>
     </div>
 
@@ -66,7 +66,16 @@
       </summary>
       <div class="workspace-account-menu">
         <p class="text-sm font-semibold">{{ u.nama_lengkap }}</p>
-        <p class="mb-3 text-xs text-slate-600">{{ u.role.value|capitalize }}</p>
+        <p class="mb-3 text-xs text-ui-muted">{{ u.role.value|capitalize }}</p>
+        <label class="mb-3 grid gap-1 text-sm font-medium">
+          Tema tampilan
+          <select id="workspace-theme" class="w-full rounded-lg border border-ui-control-line bg-ui-content px-2 py-1.5">
+            {% set tema_aktif = tema_preline(request) %}
+            {% for nilai, nama in daftar_tema_preline.items() %}
+            <option value="{{ nilai }}"{% if nilai == tema_aktif %} selected{% endif %}>{{ nama }}</option>
+            {% endfor %}
+          </select>
+        </label>
         <form action="/logout" method="post">
           <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
           <button type="submit" class="workspace-logout">Keluar</button>
@@ -76,44 +85,35 @@
     {% endif %}
   </header>
 
-  <aside class="workspace-sidebar" aria-label="Navigasi desktop">
-    <div class="workspace-sidebar-header">
-      <span>Modul</span>
-      <button type="button" id="workspace-sidebar-toggle" class="workspace-button" aria-label="Lipat navigasi"
-        aria-controls="workspace-sidebar-content" aria-expanded="true">
-        <span class="workspace-menu-icon" aria-hidden="true"></span>
-      </button>
-    </div>
-    <div id="workspace-sidebar-content">{{ navigasi() }}</div>
-  </aside>
-
-  <dialog id="workspace-mobile-nav" class="workspace-mobile-nav" aria-labelledby="workspace-mobile-title">
-    <div class="workspace-sidebar-header">
-      <h2 id="workspace-mobile-title">Modul</h2>
-      <form method="dialog">
-        <button class="workspace-button workspace-close" aria-label="Tutup navigasi" autofocus>×</button>
-      </form>
-    </div>
-    {{ navigasi() }}
-  </dialog>
+  <div class="workspace-body">
+    <aside class="workspace-sidebar" aria-label="Navigasi modul">
+      <div id="workspace-sidebar-content" class="workspace-panel-scroll">
+        <h2 class="workspace-sidebar-header">Modul</h2>
+        {{ navigasi() }}
+      </div>
+      <button type="button" id="workspace-sidebar-toggle" class="workspace-panel-strip"
+              aria-label="Lipat navigasi" aria-controls="workspace-sidebar-content" aria-expanded="true"></button>
+    </aside>
 
   <main id="workspace-main" tabindex="-1" class="workspace-main">
-    {% if klinis or loket %}
-    <div id="search-wrapper" class="workspace-search">
-      <label for="global-patient-search" class="sr-only">Cari pasien</label>
-      <input id="global-patient-search" type="search" name="q" autocomplete="off" placeholder="Cari No. RM / NIK / nama"
-        aria-keyshortcuts="Control+K Meta+K" hx-get="/api/cari-pasien" hx-trigger="input changed delay:250ms, search"
-        hx-target="#hasil-pencarian-header">
-      <div id="hasil-pencarian-header" aria-live="polite"></div>
-    </div>
-    {% endif %}
-    {% set contextual_actions %}{% block ribbon %}{% endblock %}{% endset %}
-    {% if contextual_actions|trim %}<div class="workspace-actions">{{ contextual_actions }}</div>{% endif %}
     <div class="workspace-panel-layout">
-      <div class="workspace-primary min-w-0 space-y-4">{% block content %}{% endblock %}</div>
-      {% block right_sidebar %}{% endblock %}
+      <div class="workspace-primary min-w-0 space-y-4">
+        {% block global_patient_search %}{% include "partials/pencarian_pasien_global.html" %}{% endblock %}
+        {% set contextual_actions %}{% block ribbon %}{% endblock %}{% endset %}
+        {% if contextual_actions|trim %}<div class="workspace-actions">{{ contextual_actions }}</div>{% endif %}
+        {% block content %}{% endblock %}
+      </div>
+      {% set right_panel %}{% block right_sidebar %}{% endblock %}{% endset %}
+      {% if right_panel|trim %}
+      <div id="workspace-right-panel" class="workspace-right-panel">
+        <button type="button" id="workspace-right-toggle" class="workspace-panel-strip"
+                aria-label="Lipat panel kanan" aria-controls="workspace-right-content" aria-expanded="true"></button>
+        <div id="workspace-right-content" class="workspace-panel-scroll">{{ right_panel }}</div>
+      </div>
+      {% endif %}
     </div>
   </main>
+  </div>
 
   <footer class="workspace-footer">
     <span>SIMRZ</span>

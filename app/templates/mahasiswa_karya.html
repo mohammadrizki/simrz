@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% block title %}Catatan SOAP latihan · SIMRZ{% endblock %}
+{% block content %}
+<div>
+  <a href="/mahasiswa/pasien/{{ pasien.id }}/karya" class="text-sm font-medium text-teal-800 underline">Karya pasien</a>
+  <h1 class="mt-1 text-xl font-semibold">Catatan SOAP latihan</h1>
+  <p class="text-sm text-slate-700">{{ pasien.nama_lengkap }} · {{ pasien.no_rm }} · {{ status }}</p>
+</div>
+
+{% if boleh_edit %}
+<form id="form-soap-latihan" method="post" class="rounded-xl border border-slate-200 bg-white">
+  <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+  <input type="hidden" name="revisi" value="{{ revisi }}">
+  <input type="hidden" name="konten">
+  <script type="application/json" data-isi-latihan>{{ karya.konten_tiptap|tojson }}</script>
+  <div class="border-b border-slate-200 px-4 py-3 text-sm text-slate-700">Catatan latihan untuk pembimbing</div>
+  <div data-editor-latihan></div>
+  <div class="flex flex-wrap justify-end gap-2 border-t border-slate-200 p-3 text-sm">
+    <button name="aksi" value="simpan" type="submit" disabled class="rounded-lg border border-slate-300 px-3 py-2 font-semibold">Simpan draf</button>
+    <button name="aksi" value="kirim" type="submit" disabled class="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Kirim ke pembimbing</button>
+  </div>
+</form>
+{% else %}
+<section class="rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="isi-latihan">
+  <h2 id="isi-latihan" class="mb-2 font-semibold">Isi catatan</h2>
+  <div class="prose prose-sm max-w-none break-words">{{ karya.konten_tiptap|tiptap_html }}</div>
+</section>
+{% endif %}
+
+{% include "partials/nilai_karya.html" %}
+
+{% if komentar %}
+<section class="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+  <h2 class="font-semibold">Komentar pembimbing</h2>
+  <ul class="divide-y divide-slate-200 text-sm">
+    {% for item, pembimbing in komentar %}
+    <li class="space-y-1 py-2">
+      <p class="text-xs text-slate-600">{{ pembimbing }} · Versi {{ item.versi }}{% if item.bagian %} · {{ item.bagian }}{% endif %}</p>
+      {% if item.kutipan %}<blockquote class="border-l-2 border-slate-200 pl-2">{{ item.kutipan }}</blockquote>{% endif %}
+      <p class="whitespace-pre-wrap break-words">{{ item.isi }}</p>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if versi %}
+<section class="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+  <h2 class="font-semibold">Riwayat pengiriman</h2>
+  {% for item in versi %}
+  <details class="border-t border-slate-200 py-2 text-sm">
+    <summary class="cursor-pointer font-medium text-teal-800">Versi {{ item.versi }} · {{ waktu_kunjungan(item.created_at) }}</summary>
+    <div class="prose prose-sm mt-2 max-w-none break-words">{{ item.konten_tiptap|tiptap_html }}</div>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

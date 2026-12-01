@@ -1,6 +1,6 @@
 # SIMRZ
 
-SIMRZ is a patient-centered modular monolith for Indonesian healthcare facilities. The patient workspace brings together the visit history, clinical documentation, diagnostic requests, and prescriptions. **Antrean Pasien** gives staff a table view of each active visit, its current stage, and progress across services.
+SIMRZ is a patient-centered modular monolith for Indonesian healthcare facilities. The patient workspace brings together the visit history, clinical documentation, diagnostic requests, and prescriptions. **Antrean Pasien** gives staff one row per patient and filters by care setting, ward, or pending ancillary work. Patients remain visible while related diagnostic or pharmacy work is in progress.
 
 > **Status:** development prototype (v0.1.0) for evaluation with synthetic data.
 
@@ -10,12 +10,13 @@ SIMRZ is a patient-centered modular monolith for Indonesian healthcare facilitie
 |---|---|
 | Patient identity | Registration assigns a medical record number (RM) and records identity using NIK, an authorized referral letter, or a temporary identity for an unidentified patient. Search by RM or name from the queue. Staff can resolve temporary identities and review suspected duplicates. Approved links connect related records while each record retains its own visit history. |
 | Outpatient care | Registration and patient search stay in the queue workspace. The queue shows visit stages, waiting times, optional service targets, triage, an emergency marker, and progress for diagnostics and pharmacy. |
-| Facility and access | Organization, locations, service units, payers, and physician assignments in **Master Fasilitas**. Visits support an optional attending physician (DPJP). Staff access by unit can be enabled after assignments are configured. |
+| Facility and access | Organization, locations, service units, payers, and physician assignments in **Master Fasilitas**. Visits support an optional attending physician (DPJP). Staff access by unit can be enabled after assignments are configured. Independent Practice and Clinic profiles provide service defaults, with pharmacy and diagnostics configurable per location. |
 | Clinical record | Visit-linked CPPT with a rich-text SOAP editor, additive templates, vital signs in Objective, and ICD suggestions in Assessment from a local catalog. Structured vital signs and diagnoses support audited corrections, including amendments after visit completion. |
-| Laboratory and radiology | Clinicians submit requests from the visit. Service staff process requests in dedicated queues and publish narrative results back to the visit. Results remain available after the visit closes. |
+| Laboratory and radiology | Clinicians submit requests from the visit. Clinicians can select examination tags from the local catalog in SOAP Plan, then add clinical notes by service and send the requests from the right sidebar. Service staff process requests in dedicated queues and publish narrative results back to the visit. Results remain available after the visit closes. Authorized staff can publish an amendment with a reason while preserving earlier versions. |
 | Pharmacy | Clinicians enter prescriptions manually or review medication lines detected in SOAP Plan in the right sidebar. Multiple complete items can be sent together without reloading the note. Pharmacists can approve or hold a prescription for clarification, prepare it, and record handover. |
-| Inventory | Stock receipts and balances per unit and batch, expiration dates, and movement history. Dispensing previews how the prescribed quantity will be allocated across eligible batches within one unit, earliest expiry first. Batch stocktakes record the physical count and any adjustment. |
-| Clinical teaching | Supervisors assign patients and grant students read-only access to individual chart sections. Models and services for student practice work and grading are available. The submission and grading screens are planned. |
+| Inventory | Stock receipts and balances per unit and batch, expiration dates, and movement history. Dispensing previews how the prescribed quantity will be allocated across eligible batches within one unit, earliest expiry first. Batch stocktakes record the physical count and any adjustment. Pharmacy can record partial or full returns against the original dispensing batch, with returned quantities tracked separately from available stock. |
+| Inpatient operations | Ward and bed setup, admission from an existing patient record, live occupancy on page load, bed and ward transfers within a facility location, completion that releases the bed, and admission history in the patient workspace. |
+| Clinical teaching | Supervisors assign patients and grant students read-only access to individual chart sections. Students can write and submit SOAP practice notes, review submitted versions, and read supervisor comments. Supervisors review submitted versions from Telaah karya, request revisions, and grade with active rubrics. Students can view the recorded score and feedback. Administrators manage teaching accounts, rotations, placements, and SOAP rubrics from Administrasi pendidikan. The teaching dashboard summarizes SOAP progress and average grades by rotation. |
 
 ## Getting started
 
@@ -50,14 +51,24 @@ Alembic updates the schema of the configured database. Existing SQLite installat
 
 ### Load local catalogs
 
-Import the facility's catalog files. ICD CSV files use the UTF-8 columns `kode,nama` and are imported one ICD version at a time. The medication CSV also uses `kode,nama`. Include strength and dosage form in the medication name when needed to distinguish products.
+Import the facility's catalog files. ICD CSV files use the UTF-8 columns `kode,nama` and are imported one ICD version at a time. The medication and examination CSV files also use `kode,nama`. Import the examination catalog separately for Laboratory and Radiology. Include strength and dosage form in the medication name when needed to distinguish products.
 
 ```bash
 uv run python -m app.cli impor-icd --versi 10 katalog-icd.csv
 uv run python -m app.cli impor-obat katalog-obat.csv
+uv run python -m app.cli impor-pemeriksaan --jenis laboratorium katalog-lab.csv
+uv run python -m app.cli impor-pemeriksaan --jenis radiologi katalog-radiologi.csv
 ```
 
-A fresh database has empty catalogs. Importing a file again updates existing entries by code, or by version and code for ICD. Before testing stock-linked dispensing, open **Farmasi → Stok obat** and record a receipt with the medication code, unit, quantity, batch number, and expiration date.
+A fresh database has empty catalogs. Importing a file again updates existing entries. ICD entries are keyed by version and code, and examinations by service and code. Before testing stock-linked dispensing, open **Farmasi → Stok obat** and record a receipt with the medication code, unit, quantity, batch number, and expiration date.
+
+### Try clinical teaching
+
+Sign in as a student and open **Pasien Saya → SOAP latihan**. After submission, the assigned supervisor opens **Pendidikan Klinis → Telaah karya**. Revision requests are available immediately. Grading requires an active SOAP rubric. An administrator can create one from **Pendidikan Klinis → Administrasi pendidikan**. For local evaluation, a sample rubric is also available:
+
+```bash
+uv run python -m app.cli buat-rubrik-soap-demo
+```
 
 ### Verify the installation
 
@@ -84,7 +95,7 @@ SIMRZ uses Argon2id password hashes, signed sessions, CSRF protection, and role-
 
 FastAPI, async SQLAlchemy, and Alembic run the application and database layer. Jinja2, HTMX, Tailwind CSS, Preline, and Tiptap provide the interface. The main code lives in `app/models/`, `app/routers/`, `app/services/`, and `app/templates/`. Frontend sources are under `frontend/`, Vite builds assets into `static/`, and migrations live in `alembic/versions/`.
 
-Planned work includes pharmacy returns, diagnostic result amendments and LIS/RIS integration, clinical teaching screens, and facility profiles. **IGD** and **Rawat Inap** are still placeholder workspaces. See [facility profiles, mLITE mapping, and the development roadmap](docs/DESIGN.md).
+Planned work includes LIS/RIS integration, ward-based teaching assignments, and additional facility profiles. **IGD** is still a placeholder. Inpatient clinical documentation and ward-based teaching assignments are planned. See [facility profiles, mLITE mapping, and the development roadmap](docs/DESIGN.md).
 
 ## Inspiration and attribution
 

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% block title %}Admisi rawat inap · SIMRZ{% endblock %}
+{% block content %}
+<div class="space-y-2">
+  <a href="/rawat-inap" class="text-sm font-medium text-teal-800 underline">Rawat Inap</a>
+  <h1 class="text-xl font-semibold">Admisi rawat inap</h1>
+  <p class="text-sm"><a href="/pasien/{{ pasien.id }}#riwayat-rawat-inap" class="font-semibold text-teal-800 underline">{{ pasien.nama_lengkap }}</a> · {{ pasien.no_rm }}</p>
+  {% if boleh_selesai %}
+  <a href="/pasien/{{ pasien.id }}?kunjungan_id={{ visit.id }}#cppt" class="inline-block text-sm font-semibold text-ui-on-selection underline">Buka catatan klinis</a>
+  {% endif %}
+</div>
+<section class="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+  <dl class="grid gap-3 text-sm sm:grid-cols-2">
+    <div><dt>Lokasi dan bangsal</dt><dd class="font-semibold">{{ lokasi.nama }} · {{ ward.nama }}</dd></div>
+    {% if kunjungan_asal %}
+    <div><dt>Kunjungan asal</dt><dd>
+      <a class="font-semibold text-teal-800 underline" href="/pasien/{{ pasien.id }}?kunjungan_id={{ kunjungan_asal.id }}">
+        {{ 'IGD' if kunjungan_asal.jenis == 'igd' else 'Rawat Jalan' }}{% if kunjungan_asal.poli %} · {{ kunjungan_asal.poli }}{% endif %}
+      </a>
+    </dd></div>
+    {% endif %}
+    {% if admisi.alasan_admisi %}<div><dt>Alasan admisi</dt><dd>{{ admisi.alasan_admisi }}</dd></div>{% endif %}
+    <div><dt>Tempat tidur</dt><dd class="font-semibold">{{ bed.kode }}</dd></div>
+    <div><dt>Masuk</dt><dd>{{ waktu_kunjungan(visit.masuk_at) }}</dd></div>
+    <div><dt>Status</dt><dd>{% if admisi.selesai_at %}Selesai · {{ waktu_kunjungan(admisi.selesai_at) }}{% else %}Dirawat{% endif %}</dd></div>
+  </dl>
+  {% if boleh_selesai and not admisi.selesai_at %}
+  {% if tempat_tersedia %}
+  <details class="border-t border-slate-200 pt-3 text-sm">
+    <summary class="cursor-pointer font-semibold text-teal-800">Pindahkan tempat tidur</summary>
+    <form id="pindah-tempat-tidur" method="post" action="/rawat-inap/admisi/{{ visit.id }}/pindah" class="mt-2 grid max-w-lg gap-3">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <input type="hidden" name="perpindahan_terakhir" value="{{ perpindahan_terakhir }}">
+      <label class="grid gap-1">Tempat tidur tujuan
+        <select name="tempat_tidur_id" required class="min-w-0 rounded-lg border border-slate-300 p-2">
+          <option value="">Pilih tempat tidur tersedia di {{ lokasi.nama }}</option>
+          {% for tujuan, nama_bangsal in tempat_tersedia %}<option value="{{ tujuan.id }}">{{ nama_bangsal }} · {{ tujuan.kode }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="grid gap-1">Alasan perpindahan
+        <textarea name="alasan" maxlength="250" required rows="2" class="rounded-lg border border-slate-300 p-2"></textarea>
+      </label>
+      <button class="w-fit rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Catat perpindahan</button>
+    </form>
+  </details>
+  {% else %}
+  <p class="border-t border-slate-200 pt-3 text-sm text-slate-600">Tidak ada tempat tidur lain yang tersedia dalam cakupan Anda di lokasi ini.</p>
+  {% endif %}
+  <details class="border-t border-slate-200 pt-3 text-sm">
+    <summary class="cursor-pointer font-semibold text-teal-800">Selesaikan rawat inap</summary>
+    <form method="post" action="/rawat-inap/admisi/{{ visit.id }}/selesai" class="mt-2 space-y-2">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <p>Menyelesaikan admisi akan membuat tempat tidur kembali tersedia.</p>
+      <button class="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Catat selesai</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% if perpindahan %}
+<section class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-left text-sm">
+    <caption class="p-3 text-left font-semibold">Riwayat perpindahan</caption>
+    <thead class="bg-slate-50"><tr><th scope="col" class="p-3">Waktu</th><th scope="col">Asal</th><th scope="col">Tujuan</th><th scope="col">Petugas</th><th scope="col">Alasan</th></tr></thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for item, bed_asal, bangsal_asal, bed_tujuan, bangsal_tujuan, petugas in perpindahan %}
+      <tr><td class="p-3">{{ waktu_kunjungan(item.dipindah_at) }}</td><td class="pr-3">{{ bangsal_asal }} · {{ bed_asal }}</td>
+        <td class="pr-3">{{ bangsal_tujuan }} · {{ bed_tujuan }}</td><td class="pr-3">{{ petugas }}</td>
+        <td class="whitespace-pre-wrap break-words pr-3">{{ item.alasan }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

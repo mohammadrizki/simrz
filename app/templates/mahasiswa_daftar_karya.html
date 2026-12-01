@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% block title %}SOAP latihan · SIMRZ{% endblock %}
+{% block content %}
+<div>
+  <a href="/mahasiswa" class="text-sm font-medium text-teal-800 underline">Pasien Saya</a>
+  <h1 class="mt-1 text-xl font-semibold">SOAP latihan</h1>
+  <p class="text-sm text-slate-700">{{ pasien.nama_lengkap }} · {{ pasien.no_rm }}</p>
+</div>
+{% for pen, nama_stase in penempatan %}
+<section class="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+  <h2 class="font-semibold">{{ nama_stase }}</h2>
+  {% set milik = karya|selectattr('penempatan_id', 'equalto', pen.id)|list %}
+  {% if milik %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-sm">
+      <thead><tr><th scope="col">Catatan</th><th scope="col">Terakhir diperbarui</th><th scope="col">Status</th></tr></thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for item in milik %}
+        <tr><th scope="row" class="py-2 pr-3">
+          <a href="/mahasiswa/pasien/{{ pasien.id }}/karya/{{ item.id }}" class="font-medium text-teal-800 underline">SOAP latihan{% if milik|length > 1 %} #{{ item.id }}{% endif %}</a>
+        </th><td class="pr-3">{{ waktu_kunjungan(item.updated_at) }}</td><td>{{ status_karya[item.status.value] }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="penempatan_id" value="{{ pen.id }}">
+    <button class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white">Mulai SOAP latihan</button>
+  </form>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

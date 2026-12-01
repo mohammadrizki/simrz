@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% block title %}Retur obat · SIMRZ{% endblock %}
+{% block content %}
+<section class="max-w-2xl space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+  <h1 class="text-xl font-semibold">Retur obat</h1>
+  <p class="text-sm">{{ stok.kode_obat }} · Batch {{ nomor_batch }} · Resep #{{ mutasi.resep_id }}</p>
+  <dl class="grid grid-cols-2 gap-3 text-sm">
+    <div><dt>Diserahkan dari batch ini</dt><dd class="font-semibold">{{ -mutasi.perubahan }} {{ stok.satuan }}</dd></div>
+    <div><dt>Sisa yang bisa dicatat sebagai retur</dt><dd class="font-semibold">{{ sisa }} {{ stok.satuan }}</dd></div>
+  </dl>
+  <p class="text-sm text-slate-600">Retur dicatat terpisah dari saldo siap serah.</p>
+  {% if sisa %}
+  <form method="post" class="grid gap-3 text-sm">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="id_permintaan" value="{{ id_permintaan }}">
+    <label class="grid gap-1">Jumlah diterima ({{ stok.satuan }})
+      <input name="jumlah" type="number" min="1" max="{{ sisa }}" required class="rounded-lg border border-slate-300 p-2">
+    </label>
+    <label class="grid gap-1">Alasan retur
+      <textarea name="alasan" required maxlength="200" rows="2" class="rounded-lg border border-slate-300 p-2"></textarea>
+    </label>
+    <button class="w-fit rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Catat retur</button>
+  </form>
+  {% endif %}
+  <table class="w-full text-left text-sm">
+    <caption class="pb-2 text-left font-semibold">Riwayat retur</caption>
+    <thead><tr><th scope="col">Waktu</th><th scope="col">Jumlah</th><th scope="col">Petugas</th><th scope="col">Alasan</th></tr></thead>
+    <tbody class="divide-y divide-slate-200">
+      {% for item, petugas in riwayat %}
+      <tr><td class="py-2">{{ waktu_kunjungan(item.dibuat_at) }}</td><td>{{ item.jumlah }} {{ stok.satuan }}</td>
+        <td>{{ petugas }}</td><td class="break-words">{{ item.alasan }}</td></tr>
+      {% else %}<tr><td colspan="4" class="py-2">Belum ada retur.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <a href="/farmasi/stok/{{ stok.id }}/mutasi" class="text-sm text-teal-800 underline">Kembali ke mutasi stok</a>
+</section>
+{% endblock %}

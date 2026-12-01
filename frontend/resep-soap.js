@@ -44,10 +44,7 @@ export function pasangTrayResep(editor, tray) {
   const status = tray.querySelector('[role="status"]');
   const pemberitahuan = document.getElementById('status-resep-soap');
   const tombol = form.querySelector('button[type="submit"]');
-  const tutup = tray.querySelector('[data-tutup-resep]');
-  const buka = document.getElementById('buka-tray-resep');
   const isian = ['obat', 'aturan_pakai', 'jumlah', 'satuan'].map((nama) => form.elements[nama]);
-  const dibatalkan = new Set();
   const terkirim = new Set();
   const perubahan = new Map();
   let daftar = new Map();
@@ -67,8 +64,10 @@ export function pasangTrayResep(editor, tray) {
     form.elements.obat.dispatchEvent(new Event('reset-katalog-obat'));
     status.textContent = '';
     tombol.disabled = false;
+    const panel = tray.closest('.workspace-right-sidebar');
+    const kosong = !panel?.querySelector(':scope > :not([hidden])');
     tray.hidden = false;
-    buka.setAttribute('aria-expanded', 'true');
+    if (kosong) tray.dispatchEvent(new Event('workspace:expand-panel', { bubbles: true }));
   }
 
   function sinkronkan() {
@@ -76,8 +75,6 @@ export function pasangTrayResep(editor, tray) {
     const tersedia = [...daftar.keys()].filter((teks) => !terkirim.has(teks));
     if (sibuk) return;
     tombol.textContent = tersedia.length > 1 ? `Kirim ${tersedia.length} obat` : 'Kirim resep';
-    buka.hidden = !tersedia.length;
-    buka.setAttribute('aria-expanded', String(!tray.hidden));
     const opsi = tersedia.map((teks) => new Option(teks, teks));
     if (aktif && !daftar.has(aktif) && diedit && !tray.hidden) {
       opsi.unshift(new Option(aktif, aktif));
@@ -97,11 +94,10 @@ export function pasangTrayResep(editor, tray) {
       }
       return;
     }
-    const berikut = tersedia.find((teks) => !dibatalkan.has(teks));
+    const berikut = tersedia[0];
     if (berikut) isiResep(berikut);
     else {
       tray.hidden = true;
-      buka.setAttribute('aria-expanded', 'false');
       aktif = undefined;
     }
   }
@@ -117,25 +113,6 @@ export function pasangTrayResep(editor, tray) {
     if (!aktif) return;
     diedit = true;
     perubahan.set(aktif, Object.fromEntries(isian.map((field) => [field.name, field.value])));
-  });
-  buka.addEventListener('click', () => {
-    dibatalkan.clear();
-    sinkronkan();
-    if (!tray.hidden) pilihan.focus();
-  });
-  function tutupTray() {
-    for (const teks of daftar.keys()) dibatalkan.add(teks);
-    const fokusDiTray = tray.contains(document.activeElement);
-    tray.hidden = true;
-    buka.setAttribute('aria-expanded', 'false');
-    aktif = undefined;
-    diedit = false;
-    if (fokusDiTray) editor.commands.focus();
-  }
-
-  tutup.addEventListener('click', tutupTray);
-  tray.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !sibuk) tutupTray();
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -160,7 +137,6 @@ export function pasangTrayResep(editor, tray) {
     }
     sibuk = true;
     tombol.disabled = true;
-    tutup.disabled = true;
     pilihan.disabled = true;
     for (const input of isian) input.readOnly = true;
     status.textContent = 'Mengirim resep…';
@@ -190,7 +166,6 @@ export function pasangTrayResep(editor, tray) {
     } finally {
       sibuk = false;
       tombol.disabled = false;
-      tutup.disabled = false;
       pilihan.disabled = false;
       for (const input of isian) input.readOnly = false;
       if (!aktif) {

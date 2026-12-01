@@ -1,6 +1,7 @@
 from datetime import datetime
+from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -16,6 +17,11 @@ class PermintaanPenunjang(Base):
             "(status = 'selesai' AND hasil IS NOT NULL AND hasil_oleh_id IS NOT NULL AND hasil_at IS NOT NULL)",
             name="ck_penunjang_hasil",
         ),
+        ForeignKeyConstraint(
+            ["jenis", "kode_pemeriksaan"], ["katalog_pemeriksaan.jenis", "katalog_pemeriksaan.kode"],
+            name="fk_permintaan_penunjang_katalog",
+        ),
+        UniqueConstraint("id_permintaan", name="uq_penunjang_id_permintaan"),
         Index("ix_penunjang_kunjungan", "kunjungan_id"),
         Index("ix_penunjang_antrean", "jenis", "status", "id"),
     )
@@ -24,9 +30,36 @@ class PermintaanPenunjang(Base):
     kunjungan_id: Mapped[int] = mapped_column(ForeignKey("kunjungan.id"))
     peminta_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
     jenis: Mapped[str] = mapped_column(String(12))
+    kode_pemeriksaan: Mapped[str | None] = mapped_column(String(40))
     pemeriksaan: Mapped[str] = mapped_column(String(150))
+    id_permintaan: Mapped[UUID | None]
+    keterangan: Mapped[str | None] = mapped_column(String(500))
+    informasi_klinis: Mapped[str | None] = mapped_column(String(1000))
     status: Mapped[str] = mapped_column(String(12), server_default="menunggu")
     dibuat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     hasil: Mapped[str | None] = mapped_column(Text)
     hasil_oleh_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", name="fk_penunjang_hasil_oleh"))
     hasil_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AmendemenHasilPenunjang(Base):
+    __tablename__ = "amendemen_hasil_penunjang"
+    __table_args__ = (Index("ix_amendemen_hasil_penunjang_permintaan", "permintaan_id", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    permintaan_id: Mapped[int] = mapped_column(ForeignKey("permintaan_penunjang.id"))
+    petugas_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
+    hasil: Mapped[str] = mapped_column(Text)
+    alasan: Mapped[str] = mapped_column(String(500))
+    diterbitkan_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KatalogPemeriksaan(Base):
+    __tablename__ = "katalog_pemeriksaan"
+    __table_args__ = (
+        CheckConstraint("jenis IN ('laboratorium', 'radiologi')", name="ck_katalog_pemeriksaan_jenis"),
+    )
+
+    jenis: Mapped[str] = mapped_column(String(12), primary_key=True)
+    kode: Mapped[str] = mapped_column(String(40), primary_key=True)
+    nama: Mapped[str] = mapped_column(String(150))

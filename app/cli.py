@@ -15,7 +15,9 @@ from sqlalchemy import select
 
 from app.auth import hash_password
 from app.database import AsyncSessionLocal
-from app.models import KatalogICD, KatalogObat, Pasien, Penempatan, Role, Stase, User
+from app.models import (
+    JenisKarya, KatalogICD, KatalogObat, KatalogPemeriksaan, Pasien, Penempatan, Role, Rubrik, RubrikKriteria, Stase, User,
+)
 from app.services.workflow import tugaskan_pasien
 
 
@@ -82,7 +84,7 @@ async def impor_icd(path: str, versi: str) -> None:
     print(f"{len(entri)} entri ICD-{versi} diproses.")
 
 
-async def impor_obat(path: str) -> None:
+def baca_katalog_csv(path: str) -> dict[str, str]:
     entri = {}
     with open(path, encoding="utf-8-sig", newline="") as sumber:
         reader = csv.DictReader(sumber)
@@ -95,7 +97,12 @@ async def impor_obat(path: str) -> None:
                 raise SystemExit(f"Kode, nama, atau duplikasi tidak valid pada baris {reader.line_num}.")
             entri[kode] = nama
     if not entri:
-        raise SystemExit("CSV tidak berisi entri obat.")
+        raise SystemExit("CSV tidak berisi entri katalog.")
+    return entri
+
+
+async def impor_obat(path: str) -> None:
+    entri = baca_katalog_csv(path)
     async with AsyncSessionLocal() as db:
         katalog = {obat.kode: obat for obat in await db.scalars(select(KatalogObat))}
         for kode, nama in entri.items():
@@ -107,6 +114,35 @@ async def impor_obat(path: str) -> None:
     print(f"{len(entri)} entri obat diproses.")
 
 
+async def impor_pemeriksaan(path: str, jenis: str) -> None:
+    entri = baca_katalog_csv(path)
+    async with AsyncSessionLocal() as db:
+        katalog = {item.kode: item for item in await db.scalars(
+            select(KatalogPemeriksaan).where(KatalogPemeriksaan.jenis == jenis),
+        )}
+        for kode, nama in entri.items():
+            if kode in katalog:
+                katalog[kode].nama = nama
+            else:
+                db.add(KatalogPemeriksaan(jenis=jenis, kode=kode, nama=nama))
+        await db.commit()
+    print(f"{len(entri)} entri {jenis} diproses.")
+
+
+async def buat_rubrik_soap_demo() -> None:
+    nama = "Rubrik SOAP contoh"
+    async with AsyncSessionLocal() as db:
+        if await db.scalar(select(Rubrik.id).where(Rubrik.nama == nama, Rubrik.jenis == JenisKarya.SOAP).limit(1)):
+            print("Rubrik SOAP contoh sudah tersedia.")
+            return
+        db.add(Rubrik(nama=nama, jenis=JenisKarya.SOAP, kriteria=[
+            RubrikKriteria(urutan=i, nama=label, bobot=1, skor_maks=4)
+            for i, label in enumerate(("Subjektif", "Objektif", "Asesmen", "Rencana"), start=1)
+        ]))
+        await db.commit()
+    print("Rubrik SOAP contoh dibuat untuk evaluasi lokal.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -116,11 +152,15 @@ def main() -> None:
     c.add_argument("--role", required=True, choices=[r.value for r in Role])
     c.add_argument("--nomor-induk")
     sub.add_parser("seed-demo")
+    sub.add_parser("buat-rubrik-soap-demo")
     icd = sub.add_parser("impor-icd")
     icd.add_argument("--versi", choices=["10", "11"], required=True)
     icd.add_argument("csv")
     obat = sub.add_parser("impor-obat")
     obat.add_argument("csv")
+    pemeriksaan = sub.add_parser("impor-pemeriksaan")
+    pemeriksaan.add_argument("--jenis", choices=["laboratorium", "radiologi"], required=True)
+    pemeriksaan.add_argument("csv")
     a = ap.parse_args()
     if a.cmd == "create-user":
         pw = getpass.getpass("Password (min 10 chars): ")
@@ -131,6 +171,10 @@ def main() -> None:
         asyncio.run(impor_icd(a.csv, a.versi))
     elif a.cmd == "impor-obat":
         asyncio.run(impor_obat(a.csv))
+    elif a.cmd == "impor-pemeriksaan":
+        asyncio.run(impor_pemeriksaan(a.csv, a.jenis))
+    elif a.cmd == "buat-rubrik-soap-demo":
+        asyncio.run(buat_rubrik_soap_demo())
     else:
         asyncio.run(seed_demo())
 

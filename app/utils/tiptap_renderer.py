@@ -25,6 +25,9 @@ def render_tiptap_node(node: dict) -> str:
         return f"<blockquote>{children_html}</blockquote>"
     elif node_type == "hardBreak":
         return "<br>"
+    elif node_type == "parameterPenunjang":
+        attrs = node.get("attrs") or {}
+        return f'<span class="tag-penunjang">{escape(attrs.get("nama", ""))}</span>'
     elif node_type == "text":
         # Escape teks mentah terlebih dahulu demi keamanan (mencegah XSS)
         text_html = str(escape(node.get("text", "")))

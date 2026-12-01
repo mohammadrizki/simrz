@@ -25,17 +25,19 @@ def pasien_diizinkan(pasien_id, user: User):
     if not dibatasi(user) or user.role == Role.REGISTRAR:
         return true()
     return select(Kunjungan.id).where(
-        Kunjungan.pasien_id == pasien_id, Kunjungan.jenis == "rawat_jalan",
+        Kunjungan.pasien_id == pasien_id, Kunjungan.jenis.in_(("rawat_jalan", "rawat_inap", "igd")),
         unit_diizinkan(Kunjungan.unit_layanan_id, user),
     ).exists()
 
 
-async def kunjungan_diizinkan(db: AsyncSession, user: User, kunjungan_id: int) -> bool:
+async def kunjungan_diizinkan(
+    db: AsyncSession, user: User, kunjungan_id: int, *, jenis: tuple[str, ...] = ("rawat_jalan",),
+) -> bool:
     if not dibatasi(user):
         return True
     return bool(await db.scalar(
         select(Kunjungan.id).where(
-            Kunjungan.id == kunjungan_id, Kunjungan.jenis == "rawat_jalan",
+            Kunjungan.id == kunjungan_id, Kunjungan.jenis.in_(jenis),
             unit_diizinkan(Kunjungan.unit_layanan_id, user),
         )
     ))

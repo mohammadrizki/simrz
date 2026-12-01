@@ -1,0 +1,343 @@
+/* Preline theme palettes by Preline Labs Ltd., MIT.
+   https://preline.co/docs/themes.html#premade-themes
+   Light theme tokens adapted for Tailwind CSS 3. */
+
+:root[data-theme="theme-default"] {
+  --theme-brand-50: oklch(97% .014 254.604);
+  --theme-brand-100: oklch(93.2% .032 255.585);
+  --theme-brand-200: oklch(88.2% .059 254.128);
+  --theme-brand-300: oklch(80.9% .105 251.813);
+  --theme-brand-400: oklch(70.7% .165 254.624);
+  --theme-brand-500: oklch(62.3% .214 259.815);
+  --theme-brand-600: oklch(54.6% .245 262.881);
+  --theme-brand-700: oklch(48.8% .243 264.376);
+  --theme-brand-800: oklch(42.4% .199 265.638);
+  --theme-brand-900: oklch(37.9% .146 265.522);
+  --theme-brand-950: oklch(28.2% .091 267.935);
+  --theme-neutral-50: oklch(98.5% .002 247.839);
+  --theme-neutral-100: oklch(96.7% .003 264.542);
+  --theme-neutral-200: oklch(92.8% .006 264.531);
+  --theme-neutral-300: oklch(87.2% .01 258.338);
+  --theme-neutral-400: oklch(70.7% .022 261.325);
+  --theme-neutral-500: oklch(55.1% .027 264.364);
+  --theme-neutral-600: oklch(44.6% .03 256.802);
+  --theme-neutral-700: oklch(37.3% .034 259.733);
+  --theme-neutral-800: oklch(27.8% .033 256.848);
+  --theme-neutral-900: oklch(21% .034 264.665);
+  --theme-neutral-950: oklch(13% .028 261.692);
+  --background: #fff;
+  --background-1: oklch(98.5% .002 247.839);
+  --background-2: oklch(96.7% .003 264.542);
+  --foreground: oklch(27.8% .033 256.848);
+  --border: oklch(92.8% .006 264.531);
+  --primary: oklch(54.6% .245 262.881);
+  --primary-hover: oklch(48.8% .243 264.376);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(96.7% .003 264.542);
+}
+
+:root[data-theme="theme-harvest"] {
+  --theme-brand-50: oklch(98.7% .022 95.277);
+  --theme-brand-100: oklch(96.2% .059 95.617);
+  --theme-brand-200: oklch(92.4% .12 95.746);
+  --theme-brand-300: oklch(87.9% .169 91.605);
+  --theme-brand-400: oklch(82.8% .189 84.429);
+  --theme-brand-500: oklch(76.9% .188 70.08);
+  --theme-brand-600: oklch(66.6% .179 58.318);
+  --theme-brand-700: oklch(55.5% .163 48.998);
+  --theme-brand-800: oklch(47.3% .137 46.201);
+  --theme-brand-900: oklch(41.4% .112 45.904);
+  --theme-brand-950: oklch(27.9% .077 45.635);
+  --theme-neutral-50: oklch(98% 0.002 67.8);
+  --theme-neutral-100: oklch(95.5% 0.004 91.4);
+  --theme-neutral-200: oklch(89.7% 0.008 91.5);
+  --theme-neutral-300: oklch(82.7% 0.014 88.7);
+  --theme-neutral-400: oklch(73% 0.024 87.2);
+  --theme-neutral-500: oklch(62.5% 0.031 88.8);
+  --theme-neutral-600: oklch(52.8% 0.031 91);
+  --theme-neutral-700: oklch(41.4% 0.027 89.9);
+  --theme-neutral-800: oklch(34.6% 0.023 89.5);
+  --theme-neutral-900: oklch(30.6% 0.018 88.8);
+  --theme-neutral-950: oklch(20.1% 0.023 91.7);
+  --background: #fff;
+  --background-1: oklch(98% 0.002 67.8);
+  --background-2: oklch(95.5% 0.004 91.4);
+  --foreground: oklch(34.6% 0.023 89.5);
+  --border: oklch(89.7% 0.008 91.5);
+  --primary: oklch(55.5% .163 48.998);
+  --primary-hover: oklch(47.3% .137 46.201);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(95.5% 0.004 91.4);
+}
+
+:root[data-theme="theme-retro"] {
+  --theme-brand-50: oklch(97.7% .017 320.058);
+  --theme-brand-100: oklch(95.2% .037 318.852);
+  --theme-brand-200: oklch(90.3% .076 319.62);
+  --theme-brand-300: oklch(83.3% .145 321.434);
+  --theme-brand-400: oklch(74% .238 322.16);
+  --theme-brand-500: oklch(66.7% .295 322.15);
+  --theme-brand-600: oklch(59.1% .293 322.896);
+  --theme-brand-700: oklch(51.8% .253 323.949);
+  --theme-brand-800: oklch(45.2% .211 324.591);
+  --theme-brand-900: oklch(40.1% .17 325.612);
+  --theme-brand-950: oklch(29.3% .136 325.661);
+  --theme-neutral-50: oklch(98.5% 0 none);
+  --theme-neutral-100: oklch(97% 0 none);
+  --theme-neutral-200: oklch(92.2% 0 none);
+  --theme-neutral-300: oklch(87% 0 none);
+  --theme-neutral-400: oklch(70.8% 0 none);
+  --theme-neutral-500: oklch(55.6% 0 none);
+  --theme-neutral-600: oklch(43.9% 0 none);
+  --theme-neutral-700: oklch(37.1% 0 none);
+  --theme-neutral-800: oklch(26.9% 0 none);
+  --theme-neutral-900: oklch(20.5% 0 none);
+  --theme-neutral-950: oklch(14.5% 0 none);
+  --background: #fff;
+  --background-1: oklch(98.5% 0 none);
+  --background-2: oklch(97% 0 none);
+  --foreground: oklch(26.9% 0 none);
+  --border: oklch(26.9% 0 none);
+  --primary: oklch(66.7% .295 322.15);
+  --primary-hover: oklch(59.1% .293 322.896);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(97% 0 none);
+}
+
+:root[data-theme="theme-ocean"] {
+  --theme-brand-50: oklch(98.4% .019 200.873);
+  --theme-brand-100: oklch(95.6% .045 203.388);
+  --theme-brand-200: oklch(91.7% .08 205.041);
+  --theme-brand-300: oklch(86.5% .127 207.078);
+  --theme-brand-400: oklch(78.9% .154 211.53);
+  --theme-brand-500: oklch(71.5% .143 215.221);
+  --theme-brand-600: oklch(60.9% .126 221.723);
+  --theme-brand-700: oklch(52% .105 223.128);
+  --theme-brand-800: oklch(45% .085 224.283);
+  --theme-brand-900: oklch(39.8% .07 227.392);
+  --theme-brand-950: oklch(30.2% .056 229.695);
+  --theme-neutral-50: oklch(98.5% .002 247.839);
+  --theme-neutral-100: oklch(96.7% .003 264.542);
+  --theme-neutral-200: oklch(92.8% .006 264.531);
+  --theme-neutral-300: oklch(87.2% .01 258.338);
+  --theme-neutral-400: oklch(70.7% .022 261.325);
+  --theme-neutral-500: oklch(55.1% .027 264.364);
+  --theme-neutral-600: oklch(44.6% .03 256.802);
+  --theme-neutral-700: oklch(37.3% .034 259.733);
+  --theme-neutral-800: oklch(27.8% .033 256.848);
+  --theme-neutral-900: oklch(21% .034 264.665);
+  --theme-neutral-950: oklch(13% .028 261.692);
+  --background: #fff;
+  --background-1: oklch(98.5% .002 247.839);
+  --background-2: oklch(96.7% .003 264.542);
+  --foreground: oklch(27.8% .033 256.848);
+  --border: oklch(92.8% .006 264.531);
+  --primary: oklch(60.9% .126 221.723);
+  --primary-hover: oklch(52% .105 223.128);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(96.7% .003 264.542);
+}
+
+:root[data-theme="theme-autumn"] {
+  --theme-brand-50: oklch(98.7% .022 95.277);
+  --theme-brand-100: oklch(96.2% .059 95.617);
+  --theme-brand-200: oklch(92.4% .12 95.746);
+  --theme-brand-300: oklch(87.9% .169 91.605);
+  --theme-brand-400: oklch(82.8% .189 84.429);
+  --theme-brand-500: oklch(76.9% .188 70.08);
+  --theme-brand-600: oklch(66.6% .179 58.318);
+  --theme-brand-700: oklch(55.5% .163 48.998);
+  --theme-brand-800: oklch(47.3% .137 46.201);
+  --theme-brand-900: oklch(41.4% .112 45.904);
+  --theme-brand-950: oklch(27.9% .077 45.635);
+  --theme-neutral-50: oklch(98.5% .001 106.423);
+  --theme-neutral-100: oklch(97% .001 106.424);
+  --theme-neutral-200: oklch(92.3% .003 48.717);
+  --theme-neutral-300: oklch(86.9% .005 56.366);
+  --theme-neutral-400: oklch(70.9% .01 56.259);
+  --theme-neutral-500: oklch(55.3% .013 58.071);
+  --theme-neutral-600: oklch(44.4% .011 73.639);
+  --theme-neutral-700: oklch(37.4% .01 67.558);
+  --theme-neutral-800: oklch(26.8% .007 34.298);
+  --theme-neutral-900: oklch(21.6% .006 56.043);
+  --theme-neutral-950: oklch(14.7% .004 49.25);
+  --background: #fff;
+  --background-1: oklch(98.5% .001 106.423);
+  --background-2: oklch(97% .001 106.424);
+  --foreground: oklch(26.8% .007 34.298);
+  --border: oklch(92.3% .003 48.717);
+  --primary: oklch(76.9% .188 70.08);
+  --primary-hover: oklch(66.6% .179 58.318);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(97% .001 106.424);
+}
+
+:root[data-theme="theme-moon"] {
+  --theme-brand-50: oklch(98.5% .002 247.839);
+  --theme-brand-100: oklch(96.7% .003 264.542);
+  --theme-brand-200: oklch(92.8% .006 264.531);
+  --theme-brand-300: oklch(87.2% .01 258.338);
+  --theme-brand-400: oklch(70.7% .022 261.325);
+  --theme-brand-500: oklch(55.1% .027 264.364);
+  --theme-brand-600: oklch(44.6% .03 256.802);
+  --theme-brand-700: oklch(37.3% .034 259.733);
+  --theme-brand-800: oklch(27.8% .033 256.848);
+  --theme-brand-900: oklch(21% .034 264.665);
+  --theme-brand-950: oklch(13% .028 261.692);
+  --theme-neutral-50: oklch(98.5% .002 247.839);
+  --theme-neutral-100: oklch(96.7% .003 264.542);
+  --theme-neutral-200: oklch(92.8% .006 264.531);
+  --theme-neutral-300: oklch(87.2% .01 258.338);
+  --theme-neutral-400: oklch(70.7% .022 261.325);
+  --theme-neutral-500: oklch(55.1% .027 264.364);
+  --theme-neutral-600: oklch(44.6% .03 256.802);
+  --theme-neutral-700: oklch(37.3% .034 259.733);
+  --theme-neutral-800: oklch(27.8% .033 256.848);
+  --theme-neutral-900: oklch(21% .034 264.665);
+  --theme-neutral-950: oklch(13% .028 261.692);
+  --background: #fff;
+  --background-1: oklch(98.5% .002 247.839);
+  --background-2: oklch(96.7% .003 264.542);
+  --foreground: oklch(27.8% .033 256.848);
+  --border: oklch(92.8% .006 264.531);
+  --primary: oklch(27.8% .033 256.848);
+  --primary-hover: oklch(21% .034 264.665);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(96.7% .003 264.542);
+}
+
+:root[data-theme="theme-bubblegum"] {
+  --theme-brand-50: oklch(97.1% .014 343.198);
+  --theme-brand-100: oklch(94.8% .028 342.258);
+  --theme-brand-200: oklch(89.9% .061 343.231);
+  --theme-brand-300: oklch(82.3% .12 346.018);
+  --theme-brand-400: oklch(71.8% .202 349.761);
+  --theme-brand-500: oklch(65.6% .241 354.308);
+  --theme-brand-600: oklch(59.2% .249 .584);
+  --theme-brand-700: oklch(52.5% .223 3.958);
+  --theme-brand-800: oklch(45.9% .187 3.815);
+  --theme-brand-900: oklch(40.8% .153 2.432);
+  --theme-brand-950: oklch(28.4% .109 3.907);
+  --theme-neutral-50: oklch(98.1% 0.002 345.2);
+  --theme-neutral-100: oklch(95.6% 0.006 334);
+  --theme-neutral-200: oklch(89.7% 0.013 337.5);
+  --theme-neutral-300: oklch(82.4% 0.022 339.7);
+  --theme-neutral-400: oklch(71.7% 0.038 340.7);
+  --theme-neutral-500: oklch(55.9% 0.045 341);
+  --theme-neutral-600: oklch(51.1% 0.047 342.2);
+  --theme-neutral-700: oklch(45.5% 0.04 342.1);
+  --theme-neutral-800: oklch(36.4% 0.034 342.3);
+  --theme-neutral-900: oklch(32.3% 0.029 340.9);
+  --theme-neutral-950: oklch(21.9% 0.034 341.1);
+  --background: #fff;
+  --background-1: oklch(98.1% 0.002 345.2);
+  --background-2: oklch(95.6% 0.006 334);
+  --foreground: oklch(36.4% 0.034 342.3);
+  --border: oklch(89.7% 0.013 337.5);
+  --primary: oklch(59.2% .249 .584);
+  --primary-hover: oklch(52.5% .223 3.958);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(95.6% 0.006 334);
+}
+
+:root[data-theme="theme-cashmere"] {
+  --theme-brand-50: oklch(98.1% 0.002 345.2);
+  --theme-brand-100: oklch(95.6% 0.006 334);
+  --theme-brand-200: oklch(89.7% 0.013 337.5);
+  --theme-brand-300: oklch(82.4% 0.022 339.7);
+  --theme-brand-400: oklch(71.7% 0.038 340.7);
+  --theme-brand-500: oklch(55.9% 0.045 341);
+  --theme-brand-600: oklch(51.1% 0.047 342.2);
+  --theme-brand-700: oklch(45.5% 0.04 342.1);
+  --theme-brand-800: oklch(36.4% 0.034 342.3);
+  --theme-brand-900: oklch(32.3% 0.029 340.9);
+  --theme-brand-950: oklch(21.9% 0.034 341.1);
+  --theme-neutral-50: oklch(98.5% .001 106.423);
+  --theme-neutral-100: oklch(97% .001 106.424);
+  --theme-neutral-200: oklch(92.3% .003 48.717);
+  --theme-neutral-300: oklch(86.9% .005 56.366);
+  --theme-neutral-400: oklch(70.9% .01 56.259);
+  --theme-neutral-500: oklch(55.3% .013 58.071);
+  --theme-neutral-600: oklch(44.4% .011 73.639);
+  --theme-neutral-700: oklch(37.4% .01 67.558);
+  --theme-neutral-800: oklch(26.8% .007 34.298);
+  --theme-neutral-900: oklch(21.6% .006 56.043);
+  --theme-neutral-950: oklch(14.7% .004 49.25);
+  --background: #fff;
+  --background-1: oklch(98.5% .001 106.423);
+  --background-2: oklch(97% .001 106.424);
+  --foreground: oklch(26.8% .007 34.298);
+  --border: oklch(92.3% .003 48.717);
+  --primary: oklch(51.1% 0.047 342.2);
+  --primary-hover: oklch(45.5% 0.04 342.1);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(97% .001 106.424);
+}
+
+:root[data-theme="theme-olive"] {
+  --theme-brand-50: oklch(92.8% 0.012 120);
+  --theme-brand-100: oklch(88.6% 0.02 120);
+  --theme-brand-200: oklch(80.4% 0.035 120);
+  --theme-brand-300: oklch(72.4% 0.055 120);
+  --theme-brand-400: oklch(64.6% 0.075 120);
+  --theme-brand-500: oklch(57% 0.085 120);
+  --theme-brand-600: oklch(49.6% 0.08 120);
+  --theme-brand-700: oklch(42.4% 0.07 120);
+  --theme-brand-800: oklch(35.4% 0.055 120);
+  --theme-brand-900: oklch(28.6% 0.04 120);
+  --theme-brand-950: oklch(25.3% 0.03 120);
+  --theme-neutral-50: oklch(98% 0.002 120);
+  --theme-neutral-100: oklch(95.5% 0.004 120);
+  --theme-neutral-200: oklch(89.7% 0.008 120);
+  --theme-neutral-300: oklch(82.7% 0.012 120);
+  --theme-neutral-400: oklch(73% 0.018 120);
+  --theme-neutral-500: oklch(62.5% 0.02 120);
+  --theme-neutral-600: oklch(52.8% 0.016 120);
+  --theme-neutral-700: oklch(41.4% 0.012 120);
+  --theme-neutral-800: oklch(26.9% 0.006 120);
+  --theme-neutral-900: oklch(20.5% 0.004 120);
+  --theme-neutral-950: oklch(14.1% 0.002 120);
+  --background: #fff;
+  --background-1: oklch(98% 0.002 120);
+  --background-2: oklch(95.5% 0.004 120);
+  --foreground: oklch(26.9% 0.006 120);
+  --border: oklch(89.7% 0.008 120);
+  --primary: oklch(49.6% 0.08 120);
+  --primary-hover: oklch(42.4% 0.07 120);
+  --primary-foreground: #fff;
+  --navbar: #fff;
+  --sidebar: #fff;
+  --card: #fff;
+  --surface: oklch(95.5% 0.004 120);
+}
+
+/* Retro uses square corners in Preline. */
+:root[data-theme="theme-retro"] :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl,
+  .rounded-2xl, .rounded-3xl, .rounded-full, .workspace-button, .workspace-brand .workspace-mark,
+  .workspace-account-menu, .workspace-shortcut, .workspace-search input, .patient-panel) {
+  border-radius: 0;
+}

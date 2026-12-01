@@ -3,9 +3,13 @@
 
 {% block title %}Antrean {{ jenis|capitalize }} · SIMRZ{% endblock %}
 {% block content %}
-<h1 class="mb-4 text-xl font-semibold">Antrean {{ jenis|capitalize }}</h1>
+<h1 class="mb-4 text-xl font-semibold">{{ 'Riwayat' if riwayat else 'Antrean' }} {{ jenis|capitalize }}</h1>
+<nav aria-label="Tampilan penunjang" class="mb-3 flex gap-4 text-sm text-teal-800">
+  <a href="/penunjang/{{ jenis }}" class="underline" {% if not riwayat %}aria-current="page"{% endif %}>Antrean aktif</a>
+  <a href="/penunjang/{{ jenis }}?riwayat=true" class="underline" {% if riwayat %}aria-current="page"{% endif %}>Riwayat hasil</a>
+</nav>
 <div id="antrean-penunjang" class="overflow-x-auto rounded-xl border border-slate-200 bg-white"
-     hx-get="/penunjang/{{ jenis }}" hx-trigger="every 20s" hx-select="#antrean-penunjang" hx-swap="outerHTML">
+     {% if not riwayat %}hx-get="/penunjang/{{ jenis }}" hx-trigger="every 20s" hx-select="#antrean-penunjang" hx-swap="outerHTML"{% endif %}>
   <table class="w-full text-left text-sm">
     <thead class="bg-slate-50">
       <tr><th scope="col" class="p-3">Pasien</th><th scope="col">Unit pengirim</th><th scope="col">Pemeriksaan</th><th scope="col">Diminta</th><th scope="col">Status</th><th scope="col">Aksi</th></tr>
@@ -15,11 +19,18 @@
       <tr>
         <th scope="row" class="p-3">{{ pasien.nama_lengkap }}<span class="block text-xs font-normal text-slate-600">{{ pasien.no_rm }}</span></th>
         <td class="pr-3">{{ kunjungan.poli or 'Belum tercatat' }}</td>
-        <td class="pr-3">{{ order.pemeriksaan }}</td>
+        <td class="pr-3">{{ order.pemeriksaan }}
+            {% if order.kode_pemeriksaan %}<span class="block text-xs text-slate-600">{{ order.kode_pemeriksaan }}</span>{% endif %}
+            {% include "partials/informasi_penunjang.html" %}
+          </td>
         <td class="pr-3">{{ waktu_kunjungan(order.dibuat_at) }}</td>
         <td class="pr-3">{{ order.status|capitalize }}</td>
         <td class="pr-3">
-          {% if order.status == 'menunggu' %}
+          {% if riwayat %}
+            {% if order.hasil is not none %}
+            <a href="/penunjang/{{ jenis }}/{{ order.id }}/amendemen" class="font-semibold text-teal-800 underline">Lihat hasil dan amendemen</a>
+            {% else %}<span class="text-slate-600">Hasil belum tercatat</span>{% endif %}
+          {% elif order.status == 'menunggu' %}
           <form method="post" action="/penunjang/{{ jenis }}/{{ order.id }}/status">
             <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
             <input type="hidden" name="status" value="diproses">
@@ -31,9 +42,12 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="p-4 text-slate-600">Tidak ada permintaan aktif.</td></tr>
+      <tr><td colspan="6" class="p-4 text-slate-600">{{ 'Belum ada hasil selesai.' if riwayat else 'Tidak ada permintaan aktif.' }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
+{% if berikut %}
+<a href="/penunjang/{{ jenis }}?riwayat=true&amp;sebelum={{ berikut }}" class="mt-3 inline-block text-sm text-teal-800 underline">Riwayat lebih lama</a>
+{% endif %}
 {% endblock %}

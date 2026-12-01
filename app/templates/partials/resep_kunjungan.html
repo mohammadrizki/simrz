@@ -22,13 +22,14 @@
     <table class="w-full text-left text-sm">
       <thead><tr><th scope="col">Obat</th><th scope="col">Aturan pakai</th><th scope="col">Jumlah</th><th scope="col">Penulis</th><th scope="col">Status</th><th scope="col">Aksi</th></tr></thead>
       <tbody class="divide-y divide-slate-200">
-        {% for resep, nama, catatan_telaah in daftar_resep %}
+        {% for resep, nama, catatan_telaah, jumlah_retur in daftar_resep %}
         <tr>
           <th scope="row" class="py-2 pr-3">{{ resep.obat }}</th>
           <td class="whitespace-pre-wrap pr-3">{{ resep.aturan_pakai }}</td>
           <td class="pr-3">{{ resep.jumlah }} {{ resep.satuan }}</td>
           <td class="pr-3">{{ nama }}<span class="block text-xs text-slate-600">{{ waktu_kunjungan(resep.dibuat_at) }}</span></td>
           <td class="pr-3">{{ resep.status|capitalize }}
+            {% if jumlah_retur %}<span class="block text-slate-700">Diretur {{ jumlah_retur }} {{ resep.satuan }}</span>{% endif %}
             {% if resep.keputusan_telaah == 'ditahan' %}
             <span class="block font-semibold text-amber-800">Ditahan untuk klarifikasi</span>
             <span class="block whitespace-pre-wrap break-words text-slate-700">{{ catatan_telaah }}</span>
@@ -37,7 +38,7 @@
             {% endif %}
           </td>
           <td>
-            {% if boleh_tulis_resep and resep.status == 'menunggu' %}
+            {% if boleh_batal_resep and resep.status == 'menunggu' %}
             <form data-aksi-tahap method="post" action="/farmasi/resep/{{ resep.id }}/batal">
               <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
               <button class="text-red-800 underline">Batalkan</button>

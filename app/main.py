@@ -10,7 +10,7 @@ from app.auth import require_user, verify_csrf
 from app.database import get_db, settings
 from app.models.auth import PERAN_DOKTER, Role, User
 from app.models.emr import Pasien
-from app.routers import auth_routes, fasilitas, farmasi, mahasiswa, pasien, pembimbing, penunjang, rawat_jalan, stok_obat
+from app.routers import administrasi_pendidikan, auth_routes, fasilitas, farmasi, mahasiswa, pasien, pembimbing, penunjang, rawat_inap, rawat_jalan, stok_obat
 from app.services import identitas_pasien
 from app.services.workflow import log
 from app.templating import templates
@@ -24,8 +24,10 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(auth_routes.router)
 app.include_router(pembimbing.router)
+app.include_router(administrasi_pendidikan.router)
 app.include_router(mahasiswa.router)
 app.include_router(rawat_jalan.router)
+app.include_router(rawat_inap.router)
 app.include_router(fasilitas.router)
 app.include_router(pasien.router)
 app.include_router(penunjang.router)
@@ -110,18 +112,5 @@ async def modul_igd(request: Request, user: User = Depends(STAF)):
             "active_menu": "igd",
             "judul_modul": "Instalasi Gawat Darurat (IGD)",
             "deskripsi_modul": "Triase pasien gawat darurat, observasi tanda-tanda vital, dan tindakan segera.",
-        },
-    )
-
-
-@app.get("/rawat-inap", response_class=HTMLResponse)
-async def modul_rawat_inap(request: Request, user: User = Depends(STAF)):
-    return templates.TemplateResponse(
-        request=request,
-        name="modul_placeholder.html",
-        context={
-            "active_menu": "rawat_inap",
-            "judul_modul": "Rawat Inap & Manajemen Bangsal",
-            "deskripsi_modul": "Pemantauan ketersediaan tempat tidur (BED), visite dokter harian, dan asuhan keperawatan.",
         },
     )

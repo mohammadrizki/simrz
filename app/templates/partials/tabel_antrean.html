@@ -13,36 +13,53 @@
 </ol>
 {% endmacro %}
 
+{% macro progres_igd(prioritas, diperiksa) %}
+<ol class="conveyor-progress" aria-label="Progres IGD">
+  <li class="conveyor-complete"><span>Daftar</span><small>Selesai</small></li>
+  <li class="{{ 'conveyor-complete' if prioritas else 'conveyor-active' }}">
+    <span>Triase</span><small>{{ 'Selesai' if prioritas else 'Aktif' }}</small>
+  </li>
+  <li class="{{ 'conveyor-active' if diperiksa else 'conveyor-pending' }}">
+    <span>Periksa</span><small>{{ 'Aktif' if diperiksa else 'Menunggu' }}</small>
+  </li>
+</ol>
+{% endmacro %}
+
 {% macro url_antrean(path, tahap) -%}
   {%- set parameter = {} -%}
   {%- if lokasi_id is not none -%}{%- set parameter = dict(parameter, lokasi_id=lokasi_id) -%}{%- endif -%}
   {%- if tahap -%}{%- set parameter = dict(parameter, tahap=tahap) -%}{%- endif -%}
+  {%- if posisi -%}{%- set parameter = dict(parameter, posisi=posisi) -%}{%- endif -%}
+  {%- if unit_id is not none -%}{%- set parameter = dict(parameter, unit_id=unit_id) -%}{%- endif -%}
+  {%- if pekerjaan -%}{%- set parameter = dict(parameter, pekerjaan=pekerjaan) -%}{%- endif -%}
   {{- path -}}{% if parameter %}?{{ parameter|urlencode }}{% endif %}
 {%- endmacro %}
 
-<div id="tabel-antrean" class="conveyor overflow-hidden rounded-xl border border-slate-200 bg-white"
+<div id="tabel-antrean" class="conveyor overflow-hidden rounded-xl border border-ui-line bg-ui-content"
   hx-get="{{ url_antrean('/rawat-jalan/tabel', tahap) }}"
   hx-trigger="antrean:refresh" hx-sync="this:replace" hx-swap="outerHTML">
-  <nav aria-label="Tahap antrean" class="flex flex-wrap gap-2 border-b border-slate-200 px-3 py-2 text-sm">
-    {% for nilai, label, jumlah in [(none, 'Semua aktif', jumlah_terdaftar + jumlah_diperiksa),
+  {% if posisi == 'rawat_jalan' or (not posisi and not unit_id and not pekerjaan) %}
+  <nav aria-label="Tahap antrean" class="flex flex-wrap gap-2 border-b border-ui-line px-3 py-2 text-sm">
+    {% for nilai, label, jumlah in [(none, 'Semua terpantau', jumlah_pasien),
                                     ('terdaftar', 'Menunggu pemeriksaan', jumlah_terdaftar),
                                     ('diperiksa', 'Diperiksa', jumlah_diperiksa)] %}
     <a href="{{ url_antrean('/rawat-jalan', nilai) }}"{% if tahap == nilai %} aria-current="page"{% endif %}
-       class="rounded-lg px-3 py-2 font-medium {{ 'bg-teal-50 text-teal-800' if tahap == nilai else 'text-slate-700 hover:bg-slate-50' }}">
+       class="rounded-lg px-3 py-2 font-medium {{ 'bg-ui-selection text-ui-on-selection' if tahap == nilai else 'text-ui-text hover:bg-ui-toolbar' }}">
       {{ label }} · {{ jumlah }}
     </a>
     {% endfor %}
   </nav>
+  {% endif %}
   <div class="conveyor-scroll" tabindex="0" role="region" aria-labelledby="ringkasan-antrean">
     <table class="conveyor-table w-full text-left text-sm">
-      <caption id="ringkasan-antrean" class="border-b border-slate-200 px-3 py-3 text-left text-sm text-slate-700">
-        <strong>{{ jumlah_terdaftar + jumlah_diperiksa }}</strong> kunjungan aktif
+      <caption id="ringkasan-antrean" class="border-b border-ui-line px-3 py-3 text-left text-sm text-ui-text">
+        <strong>{{ antrean|length }} pasien ditampilkan</strong>
+        {% if posisi == 'rawat_jalan' or (not posisi and not unit_id and not pekerjaan) %}
         <span class="mx-1 text-slate-400" aria-hidden="true">·</span>
-        {{ jumlah_terdaftar }} menunggu pemeriksaan
-        <span class="mx-1 text-slate-400" aria-hidden="true">·</span>
-        {{ jumlah_diperiksa }} diperiksa
+        Rawat Jalan {{ jumlah_terdaftar }} menunggu, {{ jumlah_diperiksa }} diperiksa
+        {% endif %}
       </caption>
-      <thead class="text-slate-700">
+      <thead class="text-ui-text">
         <tr>
           <th scope="col" class="conveyor-patient">Pasien</th>
           <th scope="col">Stasiun saat ini</th>
@@ -58,78 +75,117 @@
         {% set kunjungan = baris.kunjungan %}
         {% set pasien = baris.pasien %}
         {% set unit = kunjungan.poli or 'Unit belum tercatat' %}
-        {% set alamat = '/pasien/' ~ pasien.id ~ '?kunjungan_id=' ~ kunjungan.id %}
-        {% set hambatan = 'CPPT belum tersimpan' if baris.diperiksa and not baris.ada_cppt else none %}
+        {% set alamat = baris.alamat %}
+        {% set hambatan = 'CPPT belum tersimpan' if kunjungan.jenis in ('rawat_jalan', 'igd') and baris.aktif and baris.diperiksa and not baris.ada_cppt else none %}
         <tr id="antrean-kunjungan-{{ kunjungan.id }}" class="conveyor-row">
           <th scope="row" class="conveyor-patient">
-            <a href="{{ alamat }}" class="font-semibold text-slate-900 hover:underline">{{ pasien.nama_lengkap }}</a>
-            <span class="block whitespace-nowrap text-xs font-normal text-slate-600">{{ pasien.no_rm }}</span>
-            {{ lencana_emergensi(kunjungan) }}
-            {% if baris.prioritas %}
+            <a href="{{ alamat }}" class="font-semibold text-ui-text hover:underline">{{ pasien.nama_lengkap }}</a>
+            <span class="block whitespace-nowrap text-xs font-normal text-ui-muted">{{ pasien.no_rm }}</span>
+            {{ lencana_emergensi(baris) }}
+            {% if kunjungan.jenis == 'igd' and baris.prioritas %}
             <span class="block text-xs font-medium {{ {'merah':'text-red-800','kuning':'text-amber-800','hijau':'text-green-800'}[baris.prioritas] }}">Triase {{ baris.prioritas }}</span>
             {% endif %}
           </th>
           <td>
-            <span class="block font-semibold {{ 'text-blue-800' if baris.diperiksa else 'text-slate-800' }}">{{ 'Diperiksa' if baris.diperiksa else 'Menunggu pemeriksaan' }}</span>
-            <span class="block text-xs text-slate-600">{{ unit }}</span>
+            <span class="block font-semibold {{ 'text-ui-on-selection' if baris.aktif else 'text-ui-text' }}">{{ baris.stasiun }}</span>
+            <span class="block text-xs text-ui-muted">{{ baris.jenis }} · {{ unit }}{% if baris.bed %} · {{ baris.bed }}{% endif %}</span>
+            {% if baris.kunjungan_lain %}<span class="block text-xs text-ui-muted">{{ baris.kunjungan_lain|length }} kunjungan terkait</span>{% endif %}
           </td>
           <td class="conveyor-wide">
-            {{ progres(baris.diperiksa) }}
+            {% if baris.aktif %}
+              {% if baris.rawat_jalan %}{{ progres(baris.diperiksa) }}{% elif kunjungan.jenis == 'igd' %}{{ progres_igd(baris.prioritas, baris.diperiksa) }}{% endif %}
+            {% endif %}
             {% include "partials/progres_penunjang.html" %}
           </td>
           <td>
-            <span class="block font-semibold tabular-nums">{{ baris.durasi_tahap }}<span class="block text-xs font-normal text-slate-600">di tahap ini</span></span>
-            <span class="mt-1 block text-xs text-slate-600">Total {{ baris.durasi_total }}</span>
+            {% if baris.aktif %}
+            <span class="block font-semibold tabular-nums">{{ baris.durasi_tahap }}<span class="block text-xs font-normal text-ui-muted">{{ 'di posisi ini' if kunjungan.jenis == 'rawat_inap' else 'di tahap ini' }}</span></span>
+            {% endif %}
+            <span class="mt-1 block text-xs text-ui-muted">{{ 'Total' if baris.aktif else 'Durasi kunjungan' }} {{ baris.durasi_total }}</span>
             {% if baris.lewat_target %}
             <span class="mt-1 block text-xs font-semibold text-amber-800">Lewat target {{ baris.lewat_target }}</span>
             {% endif %}
           </td>
           <td class="conveyor-wide">
             <span class="block">{{ unit }}</span>
-            {% if baris.dpjp %}<span class="block text-xs text-slate-600">DPJP {{ baris.dpjp }}</span>{% endif %}
+            {% if baris.dpjp %}<span class="block text-xs text-ui-muted">DPJP {{ baris.dpjp }}</span>{% endif %}
           </td>
           <td class="conveyor-wide">
             {% if hambatan %}<span class="font-medium text-amber-800">{{ hambatan }}</span>{% else %}<span class="text-slate-500">—</span>{% endif %}
           </td>
           <td>
             <div class="space-y-1.5">
-              {% if boleh_periksa and not baris.diperiksa %}
+              {% if boleh_periksa and baris.aktif and kunjungan.jenis == 'igd' %}
+                {% if baris.prioritas and not baris.diperiksa %}
+                  {{ formulir(kunjungan, 'mulai-periksa', 'Mulai pemeriksaan', false, inline=true) }}
+                {% elif baris.diperiksa %}
+                  {% if baris.ada_cppt %}{{ formulir(kunjungan, 'selesai', 'Selesaikan kunjungan', false, inline=true) }}{% endif %}
+                  <a href="{{ alamat }}#cppt" class="font-semibold text-ui-on-selection hover:underline">{{ 'Buka CPPT' if baris.ada_cppt else 'Catat CPPT' }}</a>
+                {% endif %}
+                <a href="{{ alamat }}#triase" data-triase-antrean="/rawat-jalan/{{ kunjungan.id }}/triase"
+                   aria-controls="panel-pindah-antrean" class="font-semibold text-ui-on-selection hover:underline">{{ 'Nilai ulang triase' if baris.prioritas else 'Catat triase' }}</a>
+              {% elif boleh_periksa and baris.aktif and kunjungan.jenis == 'rawat_inap' %}
+                <a href="/pasien/{{ pasien.id }}?kunjungan_id={{ kunjungan.id }}#cppt"
+                   class="block font-semibold text-ui-on-selection hover:underline">{{ 'Buka CPPT' if baris.ada_cppt else 'Catat CPPT' }}</a>
+                <a href="{{ alamat }}" class="text-xs font-semibold text-ui-on-selection hover:underline">Buka admisi</a>
+              {% elif not baris.rawat_jalan or not baris.aktif %}
+                <a href="{{ alamat }}" class="font-semibold text-ui-on-selection hover:underline">{{ 'Buka admisi' if kunjungan.jenis == 'rawat_inap' else 'Buka kunjungan' }}</a>
+              {% elif boleh_periksa and not baris.diperiksa %}
                 {{ formulir(kunjungan, 'mulai-periksa', 'Mulai pemeriksaan', false, inline=true) }}
               {% elif boleh_periksa and not baris.ada_cppt %}
-                <a href="{{ alamat }}#cppt" class="font-semibold text-teal-800 hover:underline">Catat CPPT</a>
+                <a href="{{ alamat }}#cppt" class="font-semibold text-ui-on-selection hover:underline">Catat CPPT</a>
               {% elif boleh_periksa %}
                 {{ formulir(kunjungan, 'selesai', 'Selesaikan kunjungan', false, inline=true) }}
               {% else %}
-                <a href="{{ alamat }}" class="font-semibold text-teal-800 hover:underline">Buka kunjungan</a>
+                <a href="{{ alamat }}" class="font-semibold text-ui-on-selection hover:underline">Buka kunjungan</a>
+              {% endif %}
+              {% if boleh_daftar and baris.aktif and kunjungan.jenis in ('rawat_jalan', 'igd') %}
+              <a href="/rawat-inap/admisi/dari/{{ kunjungan.id }}" data-admisi-antrean
+                 aria-controls="panel-pindah-antrean" class="block text-xs font-semibold text-ui-on-selection hover:underline">Admisi Rawat Inap</a>
+              {% endif %}
+              {% if boleh_periksa and baris.aktif and kunjungan.jenis == 'rawat_inap' %}
+              <a href="{{ alamat }}#pindah-tempat-tidur" data-pindah-antrean="{{ alamat }}/pindah"
+                 aria-controls="panel-pindah-antrean" class="block text-xs font-semibold text-ui-on-selection hover:underline">Pindahkan pasien</a>
               {% endif %}
               <div><button type="button" data-antrean-detail aria-expanded="false" aria-controls="antrean-detail-{{ kunjungan.id }}"
-                aria-label="Buka detail {{ pasien.nama_lengkap }}" class="text-xs text-slate-700 underline decoration-slate-400 underline-offset-2">Buka detail</button></div>
+                aria-label="Buka detail {{ pasien.nama_lengkap }}" class="text-xs text-ui-text underline decoration-slate-400 underline-offset-2">Buka detail</button></div>
             </div>
           </td>
         </tr>
-        <tr id="antrean-detail-{{ kunjungan.id }}" class="conveyor-detail bg-slate-50" hidden>
+        <tr id="antrean-detail-{{ kunjungan.id }}" class="conveyor-detail bg-ui-toolbar" hidden>
           <td colspan="7" data-conveyor-span>
             <div class="conveyor-detail-body">
               <dl class="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-                <div><dt class="text-xs text-slate-600">Registrasi</dt><dd>{{ waktu_kunjungan(kunjungan.masuk_at) }}</dd></div>
-                <div><dt class="text-xs text-slate-600">Lokasi layanan</dt><dd>{{ baris.lokasi.nama }}</dd></div>
-                <div><dt class="text-xs text-slate-600">DPJP</dt><dd>{{ baris.dpjp or 'Belum ditentukan' }}</dd></div>
-                <div><dt class="text-xs text-slate-600">Penjamin</dt><dd>{{ kunjungan.penjamin or 'Belum tercatat' }}</dd></div>
+                <div><dt class="text-xs text-ui-muted">Registrasi</dt><dd>{{ waktu_kunjungan(kunjungan.masuk_at) }}</dd></div>
+                <div><dt class="text-xs text-ui-muted">Lokasi layanan</dt><dd>{{ baris.lokasi.nama }}</dd></div>
+                <div><dt class="text-xs text-ui-muted">DPJP</dt><dd>{{ baris.dpjp or 'Belum ditentukan' }}</dd></div>
+                <div><dt class="text-xs text-ui-muted">Penjamin</dt><dd>{{ kunjungan.penjamin or 'Belum tercatat' }}</dd></div>
               </dl>
               <div class="conveyor-mobile-details mt-3 space-y-2">
-                {{ progres(baris.diperiksa) }}
+                {% if baris.aktif %}
+              {% if baris.rawat_jalan %}{{ progres(baris.diperiksa) }}{% elif kunjungan.jenis == 'igd' %}{{ progres_igd(baris.prioritas, baris.diperiksa) }}{% endif %}
+            {% endif %}
                 {% include "partials/progres_penunjang.html" %}
                 {% if hambatan %}<p class="text-sm font-medium text-amber-800">{{ hambatan }}</p>{% endif %}
               </div>
+              {% if baris.kunjungan_lain %}
+              <ul class="mt-3 space-y-1 text-sm" aria-label="Kunjungan terkait">
+                {% for terkait in baris.kunjungan_lain %}
+                <li><a href="{{ terkait.alamat }}" class="font-medium text-ui-on-selection underline">{{ terkait.jenis }} · {{ terkait.kunjungan.poli or terkait.lokasi.nama }}{% if terkait.bed %} · {{ terkait.bed }}{% endif %}</a> · {{ terkait.stasiun }}</li>
+                {% endfor %}
+              </ul>
+              {% endif %}
               <div class="mt-3 flex flex-wrap gap-4">
-                {% if boleh_periksa %}
-                  <a href="{{ alamat }}" class="font-medium text-teal-800 hover:underline">Buka kunjungan</a>
-                  <a href="{{ alamat }}#triase" class="font-medium text-teal-800 hover:underline">{{ "Nilai ulang triase" if baris.prioritas else "Catat triase" }}</a>
+                {% if boleh_periksa and baris.aktif and kunjungan.jenis == 'igd' %}
+                  <a href="{{ alamat }}#tanda-vital" class="font-medium text-ui-on-selection hover:underline">Catat tanda vital</a>
+                {% endif %}
+                {% if boleh_periksa and baris.rawat_jalan and baris.aktif %}
+                  <a href="{{ alamat }}" class="font-medium text-ui-on-selection hover:underline">Buka kunjungan</a>
                   {{ formulir(kunjungan, 'emergensi',
                       'Cabut penanda emergensi' if kunjungan.emergensi else 'Tandai emergensi',
                       false, inline=true, penanda_emergensi=not kunjungan.emergensi) }}
                 {% endif %}
-                {% if boleh_daftar and not baris.diperiksa %}
+                {% if boleh_daftar and baris.rawat_jalan and baris.aktif and not baris.diperiksa %}
                   {{ formulir(kunjungan, 'batal', 'Batalkan kunjungan', false, inline=true) }}
                 {% endif %}
               </div>
@@ -137,7 +193,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" data-conveyor-span class="text-slate-600">{{ 'Tidak ada kunjungan pada tahap ini.' if tahap else 'Tidak ada kunjungan aktif.' }}</td></tr>
+        <tr><td colspan="7" data-conveyor-span class="text-ui-muted">{{ 'Tidak ada kunjungan pada tahap ini.' if tahap else ('Tidak ada pasien pada posisi ini.' if posisi or unit_id else ('Tidak ada pasien dengan pekerjaan aktif ini.' if pekerjaan else 'Tidak ada pasien yang sedang dipantau.')) }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
