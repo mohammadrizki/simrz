@@ -1,26 +1,34 @@
+<img src="docs/simrz-logo.svg" alt="SIMRZ logo" width="216">
+
 # SIMRZ
 
-SIMRZ is a patient-centered modular monolith for Indonesian healthcare facilities. The patient workspace brings together the visit history, clinical documentation, diagnostic requests, and prescriptions. **Antrean Pasien** gives staff one row per patient and filters by care setting, ward, or pending ancillary work. Patients remain visible while related diagnostic or pharmacy work is in progress.
+SIMRZ is a patient-centered hospital information system for Indonesian healthcare facilities. It is built as a modular monolith with FastAPI and PostgreSQL.
 
-> **Status:** development prototype (v0.1.0) for evaluation with synthetic data.
+**Antrean Pasien** is the central workspace for tracking patients through registration, examination, diagnostics, pharmacy, and inpatient care. Staff can filter by care setting, ward, or pending service. Each patient workspace brings together visit history, clinical notes, orders, and results.
+
+> **Project status** · Development prototype (v0.1.0) for evaluation with synthetic data.
+
+[Quick start](#quick-start) · [Workflows](#implemented-workflows) · [Catalogs](#load-local-catalogs) · [Theme Customizer](#theme-customizer) · [Roadmap](#roadmap)
 
 ## Implemented workflows
 
 | Area | Available today |
-|---|---|
-| Patient identity | Registration assigns a medical record number (RM) and records identity using NIK, an authorized referral letter, or a temporary identity for an unidentified patient. Search by RM or name from the queue. Staff can resolve temporary identities and review suspected duplicates. Approved links connect related records while each record retains its own visit history. |
-| Outpatient care | Registration and patient search stay in the queue workspace. The queue shows visit stages, waiting times, optional service targets, triage, an emergency marker, and progress for diagnostics and pharmacy. |
-| Facility and access | Organization, locations, service units, payers, and physician assignments in **Master Fasilitas**. Visits support an optional attending physician (DPJP). Staff access by unit can be enabled after assignments are configured. Independent Practice and Clinic profiles provide service defaults, with pharmacy and diagnostics configurable per location. |
-| Clinical record | Visit-linked CPPT with a rich-text SOAP editor, additive templates, vital signs in Objective, and ICD suggestions in Assessment from a local catalog. Structured vital signs and diagnoses support audited corrections, including amendments after visit completion. |
-| Laboratory and radiology | Clinicians submit requests from the visit. Clinicians can select examination tags from the local catalog in SOAP Plan, then add clinical notes by service and send the requests from the right sidebar. Service staff process requests in dedicated queues and publish narrative results back to the visit. Results remain available after the visit closes. Authorized staff can publish an amendment with a reason while preserving earlier versions. |
-| Pharmacy | Clinicians enter prescriptions manually or review medication lines detected in SOAP Plan in the right sidebar. Multiple complete items can be sent together without reloading the note. Pharmacists can approve or hold a prescription for clarification, prepare it, and record handover. |
-| Inventory | Stock receipts and balances per unit and batch, expiration dates, and movement history. Dispensing previews how the prescribed quantity will be allocated across eligible batches within one unit, earliest expiry first. Batch stocktakes record the physical count and any adjustment. Pharmacy can record partial or full returns against the original dispensing batch, with returned quantities tracked separately from available stock. |
-| Inpatient operations | Ward and bed setup, admission from an existing patient record, live occupancy on page load, bed and ward transfers within a facility location, completion that releases the bed, and admission history in the patient workspace. |
-| Clinical teaching | Supervisors assign patients and grant students read-only access to individual chart sections. Students can write and submit SOAP practice notes, review submitted versions, and read supervisor comments. Supervisors review submitted versions from Telaah karya, request revisions, and grade with active rubrics. Students can view the recorded score and feedback. Administrators manage teaching accounts, rotations, placements, and SOAP rubrics from Administrasi pendidikan. The teaching dashboard summarizes SOAP progress and average grades by rotation. |
+| --- | --- |
+| Registration and identity | Search by medical record number (RM) or name. Register patients with NIK, an authorized referral letter, or a temporary identity. Resolve temporary identities and review suspected duplicates with visit history preserved. |
+| Patient queue | Register outpatient and emergency visits from the queue. Track stages, wait times, optional service targets, and progress in diagnostics and pharmacy. Emergency visits have a triage action. |
+| Clinical documentation | Write visit-linked CPPT in a rich-text SOAP editor. Vital signs populate Objective, ICD suggestions appear in Assessment, and templates append to existing notes. Authorized staff can make audited corrections. |
+| Laboratory and radiology | Select examination tags in SOAP Plan, add clinical details in the right sidebar, and send requests to service queues. Results and their amendments remain accessible from the visit. |
+| Prescriptions and dispensing | Review medication lines detected in SOAP Plan or create a prescription manually. Pharmacy can approve or hold orders for clarification, prepare medications, and record handover. |
+| Pharmacy inventory | Manage stock receipts, batches, expiry dates, stocktakes, and returns. Dispensing allocates eligible stock by earliest expiry within a unit. **Stok Obat** offers 10, 25, 50, 100, custom, or all rows per page. |
+| Inpatient operations | Configure wards and beds, admit patients, view occupancy, transfer patients between beds or wards within a location, and release beds at discharge. |
+| Facility and access | Configure organizations, locations, service units, payers, and physician assignments. Limit staff access by unit and configure which services are available at each location. |
+| Clinical teaching | Assign patients to students, grant section-level read access, and review practice SOAP notes. Supervisors can request revisions and grade submissions with rubrics. Administrators manage rotations, placements, and teaching accounts. |
 
-## Getting started
+## Quick start
 
-Use Python 3.12 or later, uv, Node.js 20.19+ on the 20.x line or Node.js 22.12+, and a running PostgreSQL server. Create a development database and a PostgreSQL role that owns it, then configure the connection and session key in `.env`.
+**Requirements** · Python 3.12+, uv, Node.js 20.19+ on the 20.x line or Node.js 22.12+, and PostgreSQL.
+
+Create a development database and a PostgreSQL role that owns it. Set `DATABASE_URL` and a random `SECRET_KEY` in `.env` before running the migration.
 
 ```bash
 git clone https://github.com/mohammadrizki/simrz.git
@@ -32,7 +40,7 @@ cp .env.example .env
 uv sync --locked
 uv run alembic upgrade head
 
-npm install
+npm ci
 npm run build
 
 uv run python -m app.cli seed-demo
@@ -71,8 +79,6 @@ then repeat without `--dry-run` to import. SIMRZ preserves the source details in
 `referensi_kfa` and adds medicine codes 92/93 to the Pharmacy catalogue. Packaging
 codes (94) are available as reference entries.
 
-
-
 A fresh database has empty catalogs. Importing a file again updates existing entries. ICD entries are keyed by version and code, and examinations by service and code. Before testing stock-linked dispensing, open **Farmasi → Stok obat** and record a receipt with the medication code, unit, quantity, batch number, and expiration date.
 
 ### Try clinical teaching
@@ -104,11 +110,18 @@ The standard test suite uses isolated SQLite databases. PostgreSQL is the develo
 
 SIMRZ uses Argon2id password hashes, signed sessions, CSRF protection, and role-based access. Review the security and deployment work before using live clinical data. See [design and security notes](docs/DESIGN.md).
 
-## Architecture and roadmap
+## Architecture
 
-FastAPI, async SQLAlchemy, and Alembic run the application and database layer. Jinja2, HTMX, Tailwind CSS, Preline, and Tiptap provide the interface. The main code lives in `app/models/`, `app/routers/`, `app/services/`, and `app/templates/`. Frontend sources are under `frontend/`, Vite builds the main workspace into `static/` and the customizer into `static-theme-customizer/`, and migrations live in `alembic/versions/`.
+FastAPI serves the modules in one application. Async SQLAlchemy handles PostgreSQL access, and Alembic manages schema changes. The interface uses Jinja2, HTMX, Tailwind CSS, Preline, and Tiptap.
 
-### Theme Customizer
+| Path | Contents |
+| --- | --- |
+| `app/models/`, `app/routers/`, `app/services/` | Data models, HTTP routes, and workflow logic |
+| `app/templates/`, `frontend/` | Jinja templates and main workspace styles and scripts |
+| `src/styles/themes.css`, `src/theme-customizer/` | Theme tokens and live preview controls |
+| `alembic/versions/` | Database migrations |
+
+## Theme Customizer
 
 Sign in and open **Account → Theme Customizer**, or visit `/theme-customizer`. The preview renders the actual SIMRZ patient-queue template with synthetic data and disabled service actions. **Terapkan Tema** applies the preview colors and Light/Dark mode to the SIMRZ workspace and sign-in page on the same browser. To return to a built-in theme, select one from **Account → Tema tampilan**.
 
@@ -118,7 +131,9 @@ Sign in and open **Account → Theme Customizer**, or visit `/theme-customizer`.
 - Run `npm ci` and `npm run build` to build SIMRZ and the customizer. Use `npm run build:theme` or `npm run dev:theme` to build or watch only the customizer. Run `npm run test:theme` for the color calculation and preference tests. If a Vite watcher is already active, run `npm run build:theme -- --bypass-lock` to build the separate customizer assets.
 
 
-Planned work includes LIS/RIS integration, ward-based teaching assignments, and additional facility profiles. **IGD** is still a placeholder. Inpatient clinical documentation and ward-based teaching assignments are planned. See [facility profiles, mLITE mapping, and the development roadmap](docs/DESIGN.md).
+## Roadmap
+
+Planned work includes LIS/RIS integration, inpatient clinical documentation, ward-based teaching assignments, and additional facility profiles. Emergency registration and triage are available in the patient queue. The dedicated IGD workspace is still planned. [Facility profiles, mLITE mapping, and development roadmap](docs/DESIGN.md)
 
 ## Inspiration and attribution
 
