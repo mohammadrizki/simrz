@@ -40,7 +40,7 @@
   {% endfor %}
 </fieldset>
 
-<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+<div class="baris-demografi grid grid-cols-1 gap-3 sm:grid-cols-2">
   {{ teks('tanggal_lahir', 'Tanggal lahir', 10, tipe='date') }}
   <label class="grid min-w-0 gap-1 text-sm font-medium">
     Jenis kelamin
@@ -52,10 +52,16 @@
     </select>
   </label>
 </div>
-<label class="grid gap-1 text-sm font-medium">
-  Alamat
-  <textarea name="alamat" rows="2" maxlength="250" class="w-full rounded-lg border border-slate-300 p-2">{{ nilai.get('alamat', '') }}</textarea>
-</label>
+<div class="relative" data-autocomplete-alamat>
+  <label class="grid gap-1 text-sm font-medium">
+    Alamat
+    <textarea name="alamat" data-alamat-pasien rows="3" maxlength="250" class="w-full rounded-lg border border-slate-300 p-2">{{ nilai.get('alamat', '') }}</textarea>
+  </label>
+  <p class="mt-1 text-xs text-ui-muted">Ketik nama kelurahan atau desa, misalnya setelah koma.</p>
+  <p class="text-xs text-ui-muted empty:hidden" data-status-wilayah aria-live="polite"></p>
+  <div class="absolute inset-x-0 z-20 mt-1 max-h-60 overflow-y-auto divide-y divide-ui-line rounded-lg border border-ui-line bg-white text-ui-text shadow-lg"
+       data-kandidat-wilayah role="listbox" aria-label="Kandidat kelurahan dan kecamatan" hidden></div>
+</div>
 
 <fieldset data-sosial-pasien class="space-y-3">
   <legend class="text-sm font-semibold">Data sosial</legend>

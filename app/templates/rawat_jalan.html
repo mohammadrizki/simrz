@@ -1,14 +1,15 @@
 {% extends "base.html" %}
 
-{% block title %}Antrean Pasien — SIMRZ{% endblock %}
+{% block title %}Antrean Pasien{% if posisi == "igd" %} · IGD{% endif %} — SIMRZ{% endblock %}
 
 {% block global_patient_search %}{% endblock %}
 
 {% block content %}
-<div class="space-y-4">
-  <h1 class="text-xl font-semibold text-ui-text">Antrean Pasien</h1>
+<div class="antrean-workspace space-y-4">
+  <h1 class="text-xl font-semibold text-ui-text">Antrean Pasien{% if posisi == "igd" %} · IGD{% endif %}</h1>
+  <div class="antrean-controls">
   {% if boleh_daftar and unit and penjamin %}
-  <div class="flex flex-wrap items-start gap-3">
+  <div class="antrean-search-row">
     {% with pencarian_antrean=true %}
       {% include "partials/pencarian_pasien_global.html" %}
     {% endwith %}
@@ -18,6 +19,8 @@
   {% else %}
   {% include "partials/pencarian_pasien_global.html" %}
   {% endif %}
+  {% include "partials/filter_posisi_antrean.html" %}
+  </div>
   {% if boleh_daftar and unit and penjamin %}
   <section id="panel-daftar-kunjungan" class="patient-panel" aria-labelledby="judul-daftar-kunjungan"{% if not pasien_terpilih %} hidden{% endif %}>
     <div class="flex items-center justify-between gap-3 border-b border-ui-line px-5 py-4">
@@ -31,7 +34,7 @@
         Layanan yang dituju
         <select id="layanan-pendaftaran" name="jenis" required class="rounded-lg border border-ui-control-line p-2">
           <option value="rawat_jalan"{% if 'rawat_jalan' not in jenis_unit_pendaftaran %} disabled{% endif %}>Rawat jalan</option>
-          <option value="igd"{% if 'igd' not in jenis_unit_pendaftaran %} disabled{% endif %}>Rawat darurat</option>
+          <option value="igd"{% if 'igd' not in jenis_unit_pendaftaran %} disabled{% elif posisi == 'igd' %} selected{% endif %}>Rawat darurat</option>
         </select>
       </label>
       <label id="tujuan-pendaftaran" class="grid gap-1 text-sm">
@@ -71,14 +74,13 @@
     </form>
   </section>
   {% endif %}
-  <div id="antrean-sidebar-mobile"></div>
-  {% include "partials/filter_posisi_antrean.html" %}
   {% if lokasi|length > 1 %}
   <nav aria-label="Lokasi antrean" class="flex flex-wrap gap-3 text-sm">
     {% set params = {} %}
     {% if tahap %}{% set params = dict(params, tahap=tahap) %}{% endif %}
     {% if posisi %}{% set params = dict(params, posisi=posisi) %}{% endif %}
     {% if pekerjaan %}{% set params = dict(params, pekerjaan=pekerjaan) %}{% endif %}
+    {% if triase %}{% set params = dict(params, triase=triase) %}{% endif %}
     <a href="/rawat-jalan{% if params %}?{{ params|urlencode }}{% endif %}" {% if lokasi_id is none %}aria-current="page"{% endif %} class="text-ui-on-selection">Semua lokasi</a>
     {% for item in lokasi %}
     <a href="/rawat-jalan?{{ dict(params, lokasi_id=item.id)|urlencode }}" {% if lokasi_id == item.id %}aria-current="page"{% endif %} class="text-ui-on-selection">{{ item.nama }}</a>

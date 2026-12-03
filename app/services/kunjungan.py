@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AuditLog, CatatanSOAP, Kunjungan, Triase, User
+from app.models import AdmisiRawatInap, AuditLog, CatatanSOAP, Kunjungan, Triase, User
 from app.services.cakupan_petugas import unit_diizinkan
 
 STATUS_AKTIF = ("terdaftar", "diperiksa")
@@ -14,6 +14,23 @@ _TAHAP_ASAL = {
     "selesai": "diperiksa",
     "batal": "terdaftar",
 }
+
+
+def admisi_tercatat(*, aktif: bool = False):
+    admisi = select(AdmisiRawatInap.kunjungan_id).where(
+        AdmisiRawatInap.kunjungan_id == Kunjungan.id,
+        AdmisiRawatInap.pasien_id == Kunjungan.pasien_id,
+    )
+    if aktif:
+        admisi = admisi.where(AdmisiRawatInap.selesai_at.is_(None))
+    return admisi.correlate(Kunjungan).exists()
+
+
+def kunjungan_untuk_order():
+    return or_(
+        Kunjungan.jenis.in_(("rawat_jalan", "igd")),
+        (Kunjungan.jenis == "rawat_inap") & admisi_tercatat(),
+    )
 
 
 async def ubah_tahap_kunjungan(db: AsyncSession, user: User, kunjungan_id: int, tahap: str) -> int | None:

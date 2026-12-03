@@ -16,9 +16,9 @@ from app.models import AdmisiRawatInap, AmendemenHasilPenunjang, CatatanSOAP, Di
 from app.routers import farmasi, penunjang, rawat_inap, rawat_jalan
 from app.services import cakupan_petugas as cakupan
 from app.services.profil_fasilitas import layanan_lokasi
-from app.services import identitas_pasien, konsolidasi_pasien, pemeriksaan
+from app.services import identitas_pasien, konsolidasi_pasien, pemeriksaan, wilayah
 from app.services.fasilitas import dokter_aktif_per_unit
-from app.services.kunjungan import cppt_pertama, kronologi, mulai_periksa_tercatat, triase_pertama
+from app.services.kunjungan import admisi_tercatat, cppt_pertama, kronologi, mulai_periksa_tercatat, triase_pertama
 from app.services.workflow import log
 from app.templating import templates
 from app.utils.tiptap_renderer import render_tiptap_node
@@ -191,7 +191,7 @@ async def tampilkan_pasien(
         )).one()
         perjalanan = kronologi(terpilih.Kunjungan, mulai_periksa, cppt_awal, triase_awal if kunjungan_igd and boleh_baca else None)
     vital_terakhir = next((catatan for catatan, _ in tanda_vital if catatan.digantikan_at is None), None)
-    layanan_aktif = await layanan_lokasi(db, terpilih.Kunjungan.lokasi_id) if boleh_tulis and not kunjungan_inap else {}
+    layanan_aktif = await layanan_lokasi(db, terpilih.Kunjungan.lokasi_id) if boleh_tulis else {}
     edit_vital = catatan_untuk_koreksi(tanda_vital, koreksi_vital)
     edit_diagnosis = catatan_untuk_koreksi(diagnosis, koreksi_diagnosis)
     await log(db, user, "view", "kunjungan" if terpilih else "pasien",
@@ -516,6 +516,16 @@ def catatan_untuk_koreksi(rows, asal_id: int | None):
     raise HTTPException(404, "Catatan aktif tidak ditemukan pada kunjungan ini.")
 
 
+@router.post("/api/cari-wilayah", dependencies=[Depends(verify_csrf)])
+async def cari_wilayah(
+    q: Annotated[str, Form(max_length=80)],
+    kecamatan: Annotated[str, Form(max_length=80)] = "",
+    user: User = Depends(rawat_jalan.LOKET),
+    db: AsyncSession = Depends(get_db),
+):
+    return JSONResponse(await wilayah.cari(db, q, kecamatan), headers={"Cache-Control": "no-store"})
+
+
 @router.get("/api/cari-pasien", response_class=HTMLResponse)
 async def api_cari_pasien(
     request: Request,
@@ -614,13 +624,7 @@ async def kunci_kunjungan_untuk_catatan(
     status_igd = (("diperiksa", "selesai") if koreksi else ("diperiksa",)) if igd_perlu_pemeriksaan else status_diizinkan
     syarat |= (Kunjungan.jenis == "igd") & Kunjungan.status.in_(status_igd)
     status_inap = ("diperiksa", "selesai") if koreksi else ("diperiksa",)
-    admisi = select(AdmisiRawatInap.kunjungan_id).where(
-        AdmisiRawatInap.kunjungan_id == Kunjungan.id,
-        AdmisiRawatInap.pasien_id == Kunjungan.pasien_id,
-    )
-    if not koreksi:
-        admisi = admisi.where(AdmisiRawatInap.selesai_at.is_(None))
-    syarat |= (Kunjungan.jenis == "rawat_inap") & Kunjungan.status.in_(status_inap) & admisi.correlate(Kunjungan).exists()
+    syarat |= (Kunjungan.jenis == "rawat_inap") & Kunjungan.status.in_(status_inap) & admisi_tercatat(aktif=not koreksi)
     matched = await db.scalar(
         update(Kunjungan)
         .where(Kunjungan.id == kunjungan_id, Kunjungan.pasien_id == pasien_id,

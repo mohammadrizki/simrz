@@ -1,5 +1,6 @@
 <form id="filter-posisi-antrean" method="get" action="/rawat-jalan" aria-label="Filter antrean pasien"
       class="flex flex-wrap items-end gap-3 rounded-xl border border-ui-line bg-ui-support p-3 text-sm">
+  {% if triase %}<input type="hidden" name="triase" value="{{ triase }}">{% endif %}
   {% if lokasi_id is not none %}<input type="hidden" name="lokasi_id" value="{{ lokasi_id }}">{% endif %}
   <label class="grid min-w-0 gap-1 font-medium">Posisi pelayanan
     <select name="posisi" class="max-w-full rounded-lg border border-ui-control-line p-2">

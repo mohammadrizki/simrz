@@ -1,3 +1,4 @@
+{% from "partials/ikon_workspace.html" import ikon %}
 <!DOCTYPE html>
 <html lang="id" data-theme="{{ tema_preline(request) }}">
 <head>
@@ -12,13 +13,12 @@
 {% set klinis = role in ('admin', 'teacher', 'doctor', 'nurse') %}
 {% set loket = role in ('admin', 'registrar') %}
 {% set pembimbing = role in ('admin', 'teacher') %}
-{% set staf = klinis or loket or role == 'pharmacist' %}
 {% set beranda = '/mahasiswa' if role == 'student' else ('/rawat-jalan' if role == 'registrar' else ('/farmasi' if role == 'pharmacist' else ('/penunjang/' ~ role if role in ('laboratorium', 'radiologi') else '/'))) %}
 {% set layanan = [] %}
 {% if klinis or loket %}{% set layanan = layanan + [('rawat_jalan', '/rawat-jalan', 'Antrean Pasien')] %}{% endif %}
 {% if loket %}{% set layanan = layanan + [('pendaftaran', '/pendaftaran', 'Pendaftaran')] %}{% endif %}
 {% if klinis or loket %}{% set layanan = layanan + [('poli', '/pasien', 'Pasien')] %}{% endif %}
-{% if staf %}{% set layanan = layanan + [('igd', '/igd', 'IGD')] %}{% endif %}
+{% if klinis or loket %}{% set layanan = layanan + [('igd', '/igd', 'IGD')] %}{% endif %}
 {% if klinis or loket %}{% set layanan = layanan + [('rawat_inap', '/rawat-inap', 'Rawat Inap')] %}{% endif %}
 {% if role in ('admin', 'pharmacist') %}{% set layanan = layanan + [('farmasi', '/farmasi', 'Farmasi')] %}{% endif %}
 {% if role in ('admin', 'laboratorium') %}{% set layanan = layanan + [('laboratorium', '/penunjang/laboratorium', 'Laboratorium')] %}{% endif %}
@@ -30,98 +30,108 @@
 {% set pengaturan = [('fasilitas', '/fasilitas', 'Master Fasilitas'), ('tinjauan_identitas', '/tinjauan-identitas', 'Tinjauan Identitas')] if role == 'admin' else [] %}
 {% set pintasan = layanan[:3] if klinis or loket else (pendidikan if role == 'student' else ([('farmasi', '/farmasi', 'Farmasi')] if role == 'pharmacist' else [])) %}
 
+{% set ikon_modul = {
+  'rawat_jalan': 'grid', 'pendaftaran': 'clipboard', 'poli': 'users', 'igd': 'pulse',
+  'rawat_inap': 'bed', 'farmasi': 'pill', 'laboratorium': 'flask', 'radiologi': 'image',
+  'mahasiswa': 'users', 'akses': 'users', 'telaah': 'clipboard',
+  'administrasi_pendidikan': 'book', 'dasbor_pendidikan': 'chart',
+  'fasilitas': 'settings', 'tinjauan_identitas': 'shield'
+} %}
 {% macro link(item, kelas='workspace-nav-link') %}
   {% set key, href, label = item %}
-  <a href="{{ href }}" class="{{ kelas }}" {% if active_menu == key %}aria-current="page"{% endif %}>{{ label }}</a>
+  <a href="{{ href }}" class="{{ kelas }}" aria-label="{{ label }}" title="{{ label }}"{% if active_menu == key %} aria-current="page"{% endif %}>
+    {{ ikon(ikon_modul.get(key, 'grid')) }}<span class="workspace-nav-label">{{ label }}</span>
+  </a>
 {% endmacro %}
 
 {% macro navigasi() %}
   <nav aria-label="Modul SIMRZ" class="workspace-nav">
     {% for label, items in [('Pelayanan', layanan), ('Pendidikan Klinis', pendidikan), ('Pengaturan', pengaturan)] if items %}
-    <details {% if active_menu in (items|map(attribute=0)|list) %}open{% endif %}>
-      <summary>{{ label }}</summary>
+    <section aria-label="{{ label }}" class="workspace-nav-group">
+      <h2 class="workspace-nav-heading">{{ label }}</h2>
       <ul>
         {% for item in items %}<li>{{ link(item) }}</li>{% endfor %}
       </ul>
-    </details>
+    </section>
     {% endfor %}
   </nav>
 {% endmacro %}
 
 <body hx-headers='{"X-CSRF-Token": "{{ request.session.csrf }}"}' class="workspace antialiased"{% if preview_layout %} data-layout-preview{% endif %}>
   <a class="workspace-skip" href="#workspace-main">Lewati ke konten</a>
-  <header class="workspace-topbar">
-    <div class="workspace-brand-group">
-      <a href="{{ beranda }}" class="workspace-brand">{% include "partials/logo_simrz.html" %}</a>
-    </div>
-
-    <nav aria-label="Akses cepat" class="workspace-shortcuts">
-      {% for item in pintasan %}{{ link(item, 'workspace-shortcut') }}{% endfor %}
-    </nav>
-
-    {% if u %}
-    <details class="workspace-account">
-      <summary class="workspace-button">
-        <span class="workspace-avatar" aria-hidden="true">{{ u.nama_lengkap[:1]|upper }}</span>
-        <span class="workspace-account-name">{{ u.username }}</span>
-      </summary>
-      <div class="workspace-account-menu">
-        <p class="text-sm font-semibold">{{ u.nama_lengkap }}</p>
-        <p class="mb-3 text-xs text-ui-muted">{{ u.role.value|capitalize }}</p>
-        <label class="mb-3 grid gap-1 text-sm font-medium">
-          Tema tampilan
-          <select id="workspace-theme" class="w-full rounded-lg border border-ui-control-line bg-ui-content px-2 py-1.5">
-            <option value="" disabled hidden>Tema kustom</option>
-            {% set tema_aktif = tema_preline(request) %}
-            {% for nilai, nama in daftar_tema_preline.items() %}
-            <option value="{{ nilai }}"{% if nilai == tema_aktif %} selected{% endif %}>{{ nama }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <a href="/theme-customizer" class="mb-2 block rounded-md px-2 py-1.5 text-sm font-medium text-ui-on-selection hover:bg-ui-selection">Theme Customizer</a>
-        <form action="/logout" method="post">
-          <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
-          <button type="submit" class="workspace-logout">Keluar</button>
-        </form>
-      </div>
-    </details>
-    {% endif %}
-  </header>
-
   <div class="workspace-body">
     <aside class="workspace-sidebar" aria-label="Navigasi modul">
       <div id="workspace-sidebar-content" class="workspace-panel-scroll">
-        <h2 class="workspace-sidebar-header">Modul</h2>
+        <a href="{{ beranda }}" class="workspace-brand" aria-label="Beranda SIMRZ">{% include "partials/logo_simrz.html" %}</a>
         {{ navigasi() }}
+        <footer class="workspace-sidebar-footer"><time id="workspace-clock"></time></footer>
       </div>
       <button type="button" id="workspace-sidebar-toggle" class="workspace-panel-strip"
-              aria-label="Lipat navigasi" aria-controls="workspace-sidebar-content" aria-expanded="true"></button>
+              aria-label="Lipat navigasi" aria-keyshortcuts="Control+B Meta+B" aria-controls="workspace-sidebar-content" aria-expanded="true">{% include "partials/ikon_strip_kanan.html" %}</button>
     </aside>
 
   <main id="workspace-main" tabindex="-1" class="workspace-main">
     <div class="workspace-panel-layout">
-      <div class="workspace-primary min-w-0 space-y-4">
+      <div class="workspace-primary min-w-0">
+        <header class="workspace-topbar">
+          <span class="workspace-topbar-title">{{ "Fasilitas Contoh" if preview_layout else request.state.nama_fasilitas or "SIMRZ" }}</span>
+          {% if u %}<a class="workspace-mobile-panel-link workspace-button" href="#workspace-right-panel" data-open-workspace-panel>Panel kanan</a>{% endif %}
+        </header>
+        <div class="workspace-canvas space-y-4">
         {% block global_patient_search %}{% include "partials/pencarian_pasien_global.html" %}{% endblock %}
         {% set contextual_actions %}{% block ribbon %}{% endblock %}{% endset %}
         {% if contextual_actions|trim %}<div class="workspace-actions">{{ contextual_actions }}</div>{% endif %}
         {% block content %}{% endblock %}
+        </div>
       </div>
       {% set right_panel %}{% block right_sidebar %}{% endblock %}{% endset %}
-      {% if right_panel|trim %}
-      <div id="workspace-right-panel" class="workspace-right-panel">
+      {% if u or right_panel|trim %}
+      <aside id="workspace-right-panel" class="workspace-right-panel" aria-label="Panel kanan">
         <button type="button" id="workspace-right-toggle" class="workspace-panel-strip"
-                aria-label="Lipat panel kanan" aria-controls="workspace-right-content" aria-expanded="true"></button>
-        <div id="workspace-right-content" class="workspace-panel-scroll">{{ right_panel }}</div>
-      </div>
+                aria-label="Lipat panel kanan" aria-keyshortcuts="Control+Backslash Meta+Backslash" aria-controls="workspace-right-content" aria-expanded="true">{% include "partials/ikon_strip_kanan.html" %}</button>
+        <div id="workspace-right-content" class="workspace-panel-scroll">
+          {% if u %}
+            <details class="workspace-account">
+              <summary class="workspace-button" aria-label="Menu akun {{ u.username }}" title="Menu akun {{ u.username }}">
+                <span class="workspace-account-icon">{{ ikon("users") }}</span>
+                <span class="workspace-avatar" aria-hidden="true">{{ u.nama_lengkap[:1]|upper }}</span>
+                <span class="workspace-account-name">{{ u.username }}</span>
+              </summary>
+              <div class="workspace-account-menu">
+                <p class="text-sm font-semibold">{{ u.nama_lengkap }}</p>
+                <p class="mb-3 text-xs text-ui-muted">{{ u.role.value|capitalize }}</p>
+                <label class="mb-3 grid gap-1 text-sm font-medium">
+                  Tema tampilan
+                  <select id="workspace-theme" class="w-full rounded-lg border border-ui-control-line bg-ui-content px-2 py-1.5">
+                    <option value="" disabled hidden>Tema kustom</option>
+                    {% set tema_aktif = tema_preline(request) %}
+                    {% for nilai, nama in daftar_tema_preline.items() %}
+                    <option value="{{ nilai }}"{% if nilai == tema_aktif %} selected{% endif %}>{{ nama }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+                <a href="/theme-customizer" class="mb-2 block rounded-md px-2 py-1.5 text-sm font-medium text-ui-on-selection hover:bg-ui-selection">Theme Customizer</a>
+                <button id="workspace-reset-widths" type="button" class="mb-2 block rounded-md px-2 py-1.5 text-sm font-medium text-ui-on-selection hover:bg-ui-selection">Reset lebar panel</button>
+                <form action="/logout" method="post">
+                  <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+                  <button type="submit" class="workspace-logout">Keluar</button>
+                </form>
+              </div>
+            </details>
+          {% endif %}
+          {% if pintasan %}
+          <nav aria-label="Akses cepat" class="workspace-quick-access">
+            <h2>Akses cepat</h2>
+            <ul>{% for item in pintasan %}<li>{{ link(item, 'workspace-shortcut') }}</li>{% endfor %}</ul>
+          </nav>
+          {% endif %}
+          {{ right_panel }}
+        </div>
+      </aside>
       {% endif %}
     </div>
   </main>
   </div>
-
-  <footer class="workspace-footer">
-    <span>SIMRZ</span>
-    <time id="workspace-clock"></time>
-  </footer>
 
   {% if not preview_layout %}
   <script type="module" src="{{ url_for('static', path='js/bundle.js') }}"></script>

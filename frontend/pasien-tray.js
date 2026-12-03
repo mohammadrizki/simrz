@@ -54,20 +54,6 @@ function pilihPasien(noRM, nama) {
   document.getElementById('layanan-pendaftaran').focus();
 }
 
-if (sidebar) {
-  const bingkai = document.getElementById('workspace-right-panel');
-  const slotDesktop = bingkai.parentElement;
-  const slotMobile = document.getElementById('antrean-sidebar-mobile');
-  const desktop = window.matchMedia('(min-width: 64rem)');
-
-  function aturPosisiPanel() {
-    (desktop.matches ? slotDesktop : slotMobile).append(bingkai);
-  }
-
-  aturPosisiPanel();
-  desktop.addEventListener('change', aturPosisiPanel);
-}
-
 function tutupHasilPencarian() {
   window.htmx?.trigger(pencarian, 'htmx:abort');
   hasilPencarian.hidden = true;
@@ -110,21 +96,31 @@ if (hasilPencarian) {
   });
   hasilPencarian.addEventListener('click', (event) => {
     if (event.target.closest('[data-buka-pasien-baru]')) {
-      bukaPendaftaran(event);
+      bukaPendaftaran(event, pencarian.value.trim());
       return;
     }
     const hasil = event.target.closest('[data-pilih-rm]');
     if (hasil && !pencarian.readOnly) pilihPasien(hasil.dataset.pilihRm, hasil.dataset.pilihNama);
   });
 
-  function bukaPendaftaran(event) {
+  function bukaPendaftaran(event, kataKunci = '') {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     if (pencarian.readOnly) return;
     tutupHasilPencarian();
     galat.hidden = true;
     tampilkanPanel(tray);
-    (form.elements.nama_lengkap.disabled ? form.elements.dasar_identitas : form.elements.nama_lengkap).focus();
+
+    const { dasar_identitas: dasar, nama_lengkap: nama, nik } = form.elements;
+    let fokus = nama.disabled ? dasar : nama;
+    if (!nik.disabled && !nik.value && /^[0-9]{16}$/.test(kataKunci)) {
+      nik.value = kataKunci;
+    } else if (!nama.disabled && !nama.value && kataKunci.length <= nama.maxLength
+      && /^\p{L}[\p{L}\p{M} .,'’-]*$/u.test(kataKunci)) {
+      nama.value = kataKunci;
+      if (!nik.disabled && !nik.value) fokus = nik;
+    }
+    fokus.focus();
   }
   buka.addEventListener('click', bukaPendaftaran);
   form.addEventListener('submit', async (event) => {

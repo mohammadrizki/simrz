@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3-Panel Workspace + Drag-to-Resize & Shortcuts</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="css/theme.css">
+</head>
+<body class="text-slate-800 antialiased overflow-x-hidden">
+
+  <!-- WORKSPACE WRAPPER (3-PANEL LAYOUT DENGAN RESIZABLE MEDIAL STRIPS) -->
+  <div class="min-h-screen flex flex-col lg:flex-row">
+    
+    <!-- =====================================================================
+         PANEL 1: LEFT NAVIGATION SIDEBAR (RESIZABLE & COLLAPSIBLE)
+         Merepresentasikan Area Sekunder (30% pada 60-30-10)
+    ====================================================================== -->
+    <aside id="left-panel" style="width: 256px;" class="theme-sidebar max-lg:!w-full shrink-0 border-b lg:border-b-0 flex flex-col justify-between transition-[width] duration-300 ease-in-out overflow-hidden">
+      <div class="p-4">
+        <!-- Brand Header -->
+        <div class="flex items-center gap-3 mb-6 h-9 overflow-hidden">
+          <div class="w-8 h-8 shrink-0 rounded-lg btn-primary-theme flex items-center justify-center font-bold text-sm">UI</div>
+          <span class="sidebar-label font-bold text-base tracking-tight whitespace-nowrap transition-opacity duration-200">Preline Studio</span>
+        </div>
+
+        <!-- Menu Navigasi dengan Ikon -->
+        <nav class="space-y-1.5">
+          <a href="#" title="Dashboard" class="flex items-center gap-3 px-3 py-2.5 rounded-lg btn-primary-theme text-sm font-medium">
+            <svg class="w-5 h-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+            </svg>
+            <span class="sidebar-label whitespace-nowrap">Dashboard</span>
+          </a>
+
+          <a href="#" title="Analitik" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-black/5 text-sm font-medium opacity-80">
+            <svg class="w-5 h-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+            <span class="sidebar-label whitespace-nowrap">Analitik</span>
+          </a>
+
+          <a href="#" title="Pengguna" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-black/5 text-sm font-medium opacity-80">
+            <svg class="w-5 h-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+            <span class="sidebar-label whitespace-nowrap">Pengguna</span>
+          </a>
+
+          <a href="#" title="Pengaturan" class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-black/5 text-sm font-medium opacity-80">
+            <svg class="w-5 h-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span class="sidebar-label whitespace-nowrap">Pengaturan</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Footer Info -->
+      <div class="p-4 border-t border-current/10 text-xs opacity-75 overflow-hidden">
+        <p id="active-config-summary" class="sidebar-label whitespace-nowrap">Layout: BENTO • 90-10</p>
+      </div>
+    </aside>
+
+    <!-- =====================================================================
+         MEDIAL VERTICAL STRIP KIRI (DRAG-TO-RESIZE + CLICK-TO-COLLAPSE)
+    ====================================================================== -->
+    <div id="left-medial-strip" role="separator" aria-orientation="vertical"
+         title="Klik untuk lipat • Seret untuk ubah lebar • Shortcut: Ctrl + B"
+         class="medial-strip hidden lg:flex w-3.5 shrink-0 items-center justify-center border-x border-slate-200/90 bg-slate-100/70 hover:bg-blue-50/90 cursor-col-resize group transition-colors select-none">
+      <div class="w-4 h-12 rounded-full bg-white border border-slate-300 shadow-sm flex items-center justify-center group-hover:border-blue-500 group-hover:text-blue-600 text-slate-400 transition-all pointer-events-none">
+        <svg id="left-strip-chevron" class="w-3 h-3 transition-transform duration-300" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         PANEL 2: CENTER MAIN WORKSPACE (FLUID / AUTO-EXPAND)
+         Merepresentasikan Area Dominan (60% / 90%)
+    ====================================================================== -->
+    <main class="flex-1 min-w-0 flex flex-col">
+      
+      <!-- Top Status Bar + Shortcut Hints -->
+      <header class="h-14 border-b border-slate-200/80 bg-white/70 backdrop-blur-sm px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30">
+        <div class="flex items-center gap-2 text-xs text-slate-500">
+          <span class="font-semibold text-slate-700">Workspace 3-Panel</span>
+          <span>/</span>
+          <span id="panel-status-badge" class="badge-theme-1 px-2 py-0.5 rounded font-medium">3 Panel Aktif</span>
+          <span id="panel-width-readout" class="hidden xl:inline-block text-[11px] text-slate-400 ml-1">(256px | 320px)</span>
+        </div>
+
+        <div class="hidden md:flex items-center gap-3 text-[11px] text-slate-500">
+          <span class="flex items-center gap-1">
+            Panel Kiri: <kbd class="px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 border border-slate-300 rounded text-slate-700">Ctrl+B</kbd>
+          </span>
+          <span class="flex items-center gap-1">
+            Panel Kanan: <kbd class="px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 border border-slate-300 rounded text-slate-700">Ctrl+\</kbd>
+          </span>
+        </div>
+      </header>
+
+      <!-- Main Content Canvas -->
+      <div class="p-6 lg:p-8 max-w-6xl mx-auto w-full flex-1">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div>
+            <h1 class="text-2xl font-bold tracking-tight">Ringkasan Performa</h1>
+            <p class="text-sm text-slate-500 mt-1">Seret strip vertikal medial untuk mengatur lebar panel, atau klik sekali untuk melipatnya.</p>
+          </div>
+          <button type="button" class="btn-primary-theme py-2 px-4 inline-flex items-center gap-x-2 text-sm font-medium rounded-lg shadow-sm shrink-0">
+            + Buat Laporan
+          </button>
+        </div>
+
+        <!-- DYNAMIC GRID CONTAINER -->
+        <div id="showcase-grid" class="theme-grid grid grid-cols-1 md:grid-cols-4">
+          
+          <!-- Card 1 (Bento Span) -->
+          <div id="card-hero" class="theme-card border rounded-xl shadow-sm md:col-span-2 md:row-span-2 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="badge-theme-1 inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full text-xs font-medium">
+                  Pertumbuhan Utama
+                </span>
+                <span class="text-xs text-slate-400">Bulan Ini</span>
+              </div>
+              <h2 class="text-3xl font-bold mt-4">Rp 148.500.000</h2>
+              <p class="text-sm text-slate-500 mt-2">Total pendapatan bersih meningkat 14.2% dibandingkan periode sebelumnya.</p>
+            </div>
+
+            <!-- Simulasi Bar Chart Harmoni Palet -->
+            <div class="mt-6 pt-6 border-t border-slate-100">
+              <p class="text-xs font-medium text-slate-500 mb-3">Distribusi Kategori (Harmoni Palet):</p>
+              <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden flex">
+                <div class="btn-primary-theme h-full" style="width: 55%"></div>
+                <div class="dot-accent-2 h-full" style="width: 28%"></div>
+                <div class="dot-accent-3 h-full" style="width: 17%"></div>
+              </div>
+              <div class="flex flex-wrap items-center gap-4 mt-3 text-xs text-slate-600">
+                <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full btn-primary-theme inline-block"></i> Produk (55%)</span>
+                <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full dot-accent-2 inline-block"></i> Jasa (28%)</span>
+                <span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full dot-accent-3 inline-block"></i> Lainnya (17%)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2 -->
+          <div class="theme-card border rounded-xl shadow-sm">
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-500">Pengguna Aktif</p>
+            <div class="mt-2 flex items-baseline gap-2">
+              <h3 class="text-2xl font-bold">24.890</h3>
+              <span class="badge-theme-1 text-xs font-semibold px-2 py-0.5 rounded">+8.4%</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-3">Diperbarui 5 menit lalu</p>
+          </div>
+
+          <!-- Card 3 -->
+          <div class="theme-card border rounded-xl shadow-sm">
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-500">Rasio Konversi</p>
+            <div class="mt-2 flex items-baseline gap-2">
+              <h3 class="text-2xl font-bold">4.65%</h3>
+              <span class="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
+                <i class="w-2 h-2 rounded-full dot-accent-2"></i> Stabil
+              </span>
+            </div>
+            <p class="text-xs text-slate-400 mt-3">Target bulanan: 4.50%</p>
+          </div>
+
+          <!-- Card 4 (Wide Card) -->
+          <div id="card-wide" class="theme-card border rounded-xl shadow-sm md:col-span-2 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <div>
+                <h4 class="font-semibold text-base">Status Sistem & Integrasi</h4>
+                <p class="text-xs text-slate-500 mt-0.5">Semua layanan API berjalan optimal pada grid 8-titik.</p>
+              </div>
+              <button class="badge-theme-1 text-xs font-medium px-3 py-1.5 rounded-lg">Detail</button>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-md border border-slate-200 flex items-center gap-1.5">
+                <i class="w-2 h-2 rounded-full btn-primary-theme"></i> Database
+              </span>
+              <span class="px-2.5 py-1 rounded-md border border-slate-200 flex items-center gap-1.5">
+                <i class="w-2 h-2 rounded-full dot-accent-2"></i> Payment Gateway
+              </span>
+              <span class="px-2.5 py-1 rounded-md border border-slate-200 flex items-center gap-1.5">
+                <i class="w-2 h-2 rounded-full dot-accent-3"></i> CDN
+              </span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </main>
+
+    <!-- =====================================================================
+         MEDIAL VERTICAL STRIP KANAN (DRAG-TO-RESIZE + CLICK-TO-COLLAPSE)
+    ====================================================================== -->
+    <div id="right-medial-strip" role="separator" aria-orientation="vertical"
+         title="Klik untuk lipat • Seret untuk ubah lebar • Shortcut: Ctrl + "
+         class="medial-strip hidden lg:flex w-3.5 shrink-0 items-center justify-center border-x border-slate-200/90 bg-slate-100/70 hover:bg-blue-50/90 cursor-col-resize group transition-colors select-none">
+      <div class="w-4 h-12 rounded-full bg-white border border-slate-300 shadow-sm flex items-center justify-center group-hover:border-blue-500 group-hover:text-blue-600 text-slate-400 transition-all pointer-events-none">
+        <svg id="right-strip-chevron" class="w-3 h-3 transition-transform duration-300" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         PANEL 3: RIGHT DOCKED INSPECTOR / THEME CUSTOMIZER (RESIZABLE & COLLAPSIBLE)
+    ====================================================================== -->
+    <aside id="right-panel" style="width: 320px;" class="max-lg:!w-full shrink-0 bg-white border-t lg:border-t-0 border-slate-200 transition-[width,opacity] duration-300 ease-in-out overflow-hidden">
+      <div class="w-full h-full flex flex-col">
+        
+        <!-- Header Panel Kanan -->
+        <div class="h-14 px-5 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div class="truncate">
+            <h3 class="font-bold text-sm text-slate-800 truncate">Theme Customizer</h3>
+            <p class="text-[11px] text-slate-500 truncate">Panel Inspektur Tampilan</p>
+          </div>
+          <button id="reset-width-btn" type="button" title="Reset Ukuran Panel" class="text-[10px] font-semibold uppercase tracking-wider px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 shrink-0">
+            Reset Lebar
+          </button>
+        </div>
+
+        <!-- Isi Pengaturan -->
+        <div class="p-5 space-y-6 overflow-y-auto flex-1">
+          
+          <!-- 1. PILIHAN GRID / LAYOUT -->
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2.5">1. Jenis Grid & Kepadatan</label>
+            <div class="grid grid-cols-2 gap-2" id="layout-options">
+              <button data-layout="bento" class="layout-btn p-2.5 text-left border-2 border-blue-600 bg-blue-50/50 rounded-xl text-xs">
+                <div class="font-bold text-slate-800">Bento Grid</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Modular asimetris</div>
+              </button>
+              <button data-layout="standard" class="layout-btn p-2.5 text-left border border-slate-200 hover:border-slate-300 rounded-xl text-xs">
+                <div class="font-bold text-slate-800">Standard Grid</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Simetris sejajar</div>
+              </button>
+              <button data-layout="compact" class="layout-btn p-2.5 text-left border border-slate-200 hover:border-slate-300 rounded-xl text-xs">
+                <div class="font-bold text-slate-800">Compact</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Jarak rapat (12px)</div>
+              </button>
+              <button data-layout="spacious" class="layout-btn p-2.5 text-left border border-slate-200 hover:border-slate-300 rounded-xl text-xs">
+                <div class="font-bold text-slate-800">Spacious</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Ruang lega (32px)</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- 2. PILIHAN PALET WARNA & HARMONI -->
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">2. Warna Utama & Harmoni Palet</label>
+            
+            <!-- Color Swatches -->
+            <div class="flex items-center gap-2.5 mb-3" id="base-color-options">
+              <button data-hue="221" class="hue-btn w-6 h-6 rounded-full bg-blue-600 ring-2 ring-offset-2 ring-blue-600" title="Biru"></button>
+              <button data-hue="160" class="hue-btn w-6 h-6 rounded-full bg-emerald-600" title="Emerald"></button>
+              <button data-hue="262" class="hue-btn w-6 h-6 rounded-full bg-violet-600" title="Violet"></button>
+              <button data-hue="346" class="hue-btn w-6 h-6 rounded-full bg-rose-600" title="Rose"></button>
+              <button data-hue="24"  class="hue-btn w-6 h-6 rounded-full bg-orange-600" title="Oranye"></button>
+            </div>
+
+            <!-- Skema Harmoni -->
+            <div class="space-y-1.5" id="harmony-options">
+              <button data-harmony="monochromatic" class="harmony-btn w-full p-2 text-left border-2 border-blue-600 bg-blue-50/50 rounded-lg text-xs flex justify-between items-center">
+                <span class="font-semibold">Monochromatic</span>
+                <span class="text-[11px] text-slate-500">1 rona</span>
+              </button>
+              <button data-harmony="analogous" class="harmony-btn w-full p-2 text-left border border-slate-200 rounded-lg text-xs flex justify-between items-center">
+                <span class="font-semibold">Analogous</span>
+                <span class="text-[11px] text-slate-500">Bersebelahan</span>
+              </button>
+              <button data-harmony="complementary" class="harmony-btn w-full p-2 text-left border border-slate-200 rounded-lg text-xs flex justify-between items-center">
+                <span class="font-semibold">Complementary</span>
+                <span class="text-[11px] text-slate-500">Seberang</span>
+              </button>
+              <button data-harmony="split" class="harmony-btn w-full p-2 text-left border border-slate-200 rounded-lg text-xs flex justify-between items-center">
+                <span class="font-semibold">Split-Complementary</span>
+                <span class="text-[11px] text-slate-500">Seimbang</span>
+              </button>
+              <button data-harmony="triadic" class="harmony-btn w-full p-2 text-left border border-slate-200 rounded-lg text-xs flex justify-between items-center">
+                <span class="font-semibold">Triadic</span>
+                <span class="text-[11px] text-slate-500">3 sudut</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 3. PILIHAN RASIO WARNA (60-30-10, 90-10, DLL) -->
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2.5">3. Rasio Proporsi Warna</label>
+            <div class="grid grid-cols-2 gap-2" id="ratio-options">
+              <button data-ratio="90-10" class="ratio-btn p-2.5 text-left border-2 border-blue-600 bg-blue-50/50 rounded-xl text-xs">
+                <div class="font-bold text-slate-800">90 - 10</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Minimalis</div>
+              </button>
+              <button data-ratio="80-20" class="ratio-btn p-2.5 text-left border border-slate-200 rounded-xl text-xs">
+                <div class="font-bold text-slate-800">80 - 20</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Seimbang</div>
+              </button>
+              <button data-ratio="70-20-10" class="ratio-btn p-2.5 text-left border border-slate-200 rounded-xl text-xs">
+                <div class="font-bold text-slate-800">70 - 20 - 10</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Sidebar Soft</div>
+              </button>
+              <button data-ratio="60-30-10" class="ratio-btn p-2.5 text-left border border-slate-200 rounded-xl text-xs">
+                <div class="font-bold text-slate-800">60 - 30 - 10</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Ekspresif</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- 4. EXPORT CSS VARIABLES -->
+          <div class="pt-4 border-t border-slate-200">
+            <button id="copy-css-btn" type="button" class="w-full py-2 px-3 inline-flex justify-center items-center gap-x-2 text-xs font-semibold rounded-lg border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100">
+              Salin Konfigurasi CSS
+            </button>
+            <p id="copy-feedback" class="text-[11px] text-emerald-600 text-center mt-1.5 hidden">CSS Variables berhasil disalin!</p>
+          </div>
+
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  <script src="js/customizer.js"></script>
+</body>
+</html>

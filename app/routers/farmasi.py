@@ -16,6 +16,7 @@ from app.database import get_db
 from app.models import BatchStokObat, KatalogObat, Kunjungan, Lokasi, MutasiStokObat, Pasien, Resep, Role, StokObat, TelaahResep, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.services import cakupan_petugas as cakupan
+from app.services.kunjungan import kunjungan_untuk_order
 from app.services.profil_fasilitas import layanan_lokasi
 from app.services.workflow import log
 from app.templating import templates
@@ -81,7 +82,7 @@ async def cari_stok_resep(
     user: User = Depends(penulis), db: AsyncSession = Depends(get_db),
 ):
     lokasi_id = await db.scalar(select(Kunjungan.lokasi_id).where(
-        Kunjungan.id == kunjungan_id, Kunjungan.jenis.in_(("rawat_jalan", "igd")),
+        Kunjungan.id == kunjungan_id, kunjungan_untuk_order(),
         Kunjungan.status == "diperiksa", cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user),
     ))
     if lokasi_id is None:
@@ -170,7 +171,7 @@ async def simpan_resep(
 ):
     visit = (await db.execute(
         update(Kunjungan)
-        .where(Kunjungan.id == kunjungan_id, Kunjungan.jenis.in_(("rawat_jalan", "igd")),
+        .where(Kunjungan.id == kunjungan_id, kunjungan_untuk_order(),
                cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
         .values(status=Kunjungan.status).returning(Kunjungan.pasien_id, Kunjungan.status, Kunjungan.lokasi_id)
     )).one_or_none()

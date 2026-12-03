@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import beranda, require_user, verify_csrf
 from app.database import get_db, settings
-from app.models.auth import PERAN_DOKTER, Role, User
+from app.models.auth import Role, User
 from app.models.emr import Pasien
 from app.routers import administrasi_pendidikan, auth_routes, fasilitas, farmasi, mahasiswa, pasien, pembimbing, penunjang, rawat_inap, rawat_jalan, stok_obat
 from app.services import identitas_pasien
@@ -38,11 +38,6 @@ app.include_router(pasien.router)
 app.include_router(penunjang.router)
 app.include_router(farmasi.router)
 app.include_router(stok_obat.router)
-
-# Who may use which part of the REAL medical record and hospital modules.
-# Students are deliberately excluded: they work on their own practice copy (see /mahasiswa).
-STAF = require_user(*PERAN_DOKTER, Role.NURSE, Role.ADMIN, Role.REGISTRAR, Role.PHARMACIST)
-
 
 @app.get("/theme-customizer", response_class=HTMLResponse)
 async def theme_customizer(request: Request, user: User = Depends(require_user())):
@@ -80,7 +75,7 @@ async def theme_customizer_preview(request: Request, user: User = Depends(requir
             "preview_user": SimpleNamespace(role=Role.ADMIN, nama_lengkap="Akun Contoh", username="Akun Contoh"),
             "antrean": rows, "jumlah_pasien": len(rows), "jumlah_terdaftar": 1, "jumlah_diperiksa": 0,
             "posisi_utama": rawat_jalan.POSISI_UTAMA, "posisi_penunjang": rawat_jalan.POSISI_PENUNJANG,
-            "boleh_daftar": True, "boleh_periksa": True, "pasien_terpilih": pasien,
+            "boleh_daftar": True, "boleh_periksa": True,
             "lokasi": [lokasi], "unit": [(poli, lokasi), (igd, lokasi)],
             "jenis_unit_pendaftaran": {"rawat_jalan", "igd"},
             "filter_unit": [(poli, lokasi["nama"]), (igd, lokasi["nama"])],
@@ -154,14 +149,6 @@ async def proses_pendaftaran(
     )
 
 
-@app.get("/igd", response_class=HTMLResponse)
-async def modul_igd(request: Request, user: User = Depends(STAF)):
-    return templates.TemplateResponse(
-        request=request,
-        name="modul_placeholder.html",
-        context={
-            "active_menu": "igd",
-            "judul_modul": "Instalasi Gawat Darurat (IGD)",
-            "deskripsi_modul": "Triase pasien gawat darurat, observasi tanda-tanda vital, dan tindakan segera.",
-        },
-    )
+@app.get("/igd", response_class=RedirectResponse)
+async def modul_igd(user: User = Depends(rawat_jalan.ANTREAN)):
+    return RedirectResponse("/rawat-jalan?posisi=igd", status_code=303)

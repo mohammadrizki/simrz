@@ -13,6 +13,7 @@ from app.database import get_db
 from app.models import AmendemenHasilPenunjang, KatalogPemeriksaan, Kunjungan, Pasien, PermintaanPenunjang, Role, User
 from app.models.auth import PERAN_DOKTER, PERAN_PENUNJANG
 from app.services import cakupan_petugas as cakupan
+from app.services.kunjungan import kunjungan_untuk_order
 from app.services.profil_fasilitas import layanan_lokasi
 from app.services.workflow import log
 from app.templating import templates
@@ -120,7 +121,7 @@ async def buat_permintaan(
 async def kunci_kunjungan_penunjang(db: AsyncSession, user: User, kunjungan_id: int):
     row = (await db.execute(
         update(Kunjungan).where(
-            Kunjungan.id == kunjungan_id, Kunjungan.jenis.in_(("rawat_jalan", "igd")),
+            Kunjungan.id == kunjungan_id, kunjungan_untuk_order(),
             cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user),
         ).values(status=Kunjungan.status).returning(Kunjungan.pasien_id, Kunjungan.status, Kunjungan.lokasi_id)
     )).one_or_none()

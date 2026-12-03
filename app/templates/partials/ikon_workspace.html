@@ -1,0 +1,34 @@
+{% macro ikon(name) %}
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+       stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true">
+    {% if name == 'grid' %}
+      <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
+    {% elif name == 'chart' %}
+      <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+    {% elif name == 'settings' %}
+      <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+      <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+    {% elif name == 'palette' %}
+      <path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 1.5-3.3 1.5 1.5 0 0 1 1.2-2.5h1.5a3.3 3.3 0 0 0 3.3-3.3A9 9 0 0 0 12 3z"/>
+      <path d="M7.5 11h.01M10 7.5h.01M14 7.5h.01M17 10.5h.01"/>
+    {% elif name == 'users' %}
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/>
+    {% elif name == 'clipboard' %}
+      <rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6m-6 4h6"/>
+    {% elif name == 'pulse' %}
+      <path d="M3 12h5l3-7 3 14 3-7h4"/>
+    {% elif name == 'bed' %}
+      <path d="M3 18V7m18 11v-5a2 2 0 0 0-2-2h-7v5M3 16h18"/><circle cx="7.5" cy="12.5" r="2"/>
+    {% elif name == 'pill' %}
+      <path d="M7 17a4 4 0 0 1-4-4c0-1 .4-2 1.2-2.8l6-6A4 4 0 0 1 16 10l-6 6A4 4 0 0 1 7 17zm.6-10.6 6 6" transform="translate(2 2)"/>
+    {% elif name == 'flask' %}
+      <path d="M9 3h6m-5 0v7L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3m-6 12h8"/>
+    {% elif name == 'image' %}
+      <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="8" r="1.5"/><path d="m4 17 4-4 3 3 4-5 5 6"/>
+    {% elif name == 'book' %}
+      <path d="M12 5v15m0-15a8 8 0 0 0-9-1v15a8 8 0 0 1 9 1m0-15a8 8 0 0 1 9-1v15a8 8 0 0 0-9 1"/>
+    {% elif name == 'shield' %}
+      <path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10zm-3-10 2 2 4-4"/>
+    {% endif %}
+  </svg>
+{% endmacro %}

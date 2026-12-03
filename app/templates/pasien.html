@@ -248,10 +248,8 @@
 {% if terpilih and boleh_baca %}
 <div class="space-y-4">
   {% include "partials/pemeriksaan_kunjungan.html" %}
-  {% if not kunjungan_inap %}
   {% include "partials/penunjang_kunjungan.html" %}
   {% include "partials/resep_kunjungan.html" %}
-  {% endif %}
 </div>
 {% endif %}
 {% else %}

@@ -56,14 +56,30 @@ function foregroundFor(fill) {
   return contrast(white, fill) >= contrast(black, fill) ? white : black;
 }
 
-export function makeTheme(hex, harmony, dark) {
+const hueOffsets = {
+  monochromatic: [0, 0], analogous: [30, 60], complementary: [180, 180],
+  split: [150, 210], triadic: [120, 240],
+};
+
+// Variations in surface tint keep the neutral canvas dominant for each ratio.
+const surfaceProfiles = {
+  '90-10': [2, 3, 92, 18],
+  '80-20': [14, 24, 91, 19],
+  '70-20-10': [3, 20, 92, 20],
+  '60-30-10': [14, 24, 91, 22],
+};
+
+export function makeTheme(hex, harmony, dark, ratio = '60-30-10') {
   const [hue, inputSaturation, lightness] = hexToHsl(hex);
-  const split = harmony === 'split';
-  const secondHue = wrapHue(hue + (split ? 150 : 180));
-  const accentHue = wrapHue(hue + (split ? 210 : 180));
-  const canvas = [hue, 18, dark ? 10 : 98];
-  const surface = [hue, 14, dark ? 16 : 94];
-  const surface1 = [secondHue, split ? 17 : 8, dark ? 22 : 89];
+  const [secondaryOffset, accentOffset] = hueOffsets[harmony] || hueOffsets.complementary;
+  const secondHue = wrapHue(hue + secondaryOffset);
+  const accentHue = wrapHue(hue + accentOffset);
+  const [surfaceTint, supportTint, supportLight, supportDark] = surfaceProfiles[ratio] || surfaceProfiles['60-30-10'];
+  const canvas = dark ? [hue, surfaceTint, 10]
+    : ratio === '80-20' ? [hue, 25, 97]
+      : ratio === '60-30-10' ? [hue, 20, 96] : [210, 40, 98];
+  const surface = dark ? [hue, surfaceTint, 16] : [hue, 0, 100];
+  const surface1 = [secondHue, supportTint, dark ? supportDark : supportLight];
   const surfaces = [canvas, surface, surface1];
   const foreground = fit([hue, 16, dark ? 95 : 15], surfaces, dark, 4.6);
   const muted = fit([hue, 12, dark ? 72 : 40], surfaces, dark, 4.6);
@@ -71,9 +87,19 @@ export function makeTheme(hex, harmony, dark) {
   const targetLightness = dark ? Math.max(lightness, 53) : Math.min(lightness, 53);
   const saturation = clamp(inputSaturation, 35, 87);
   const primary = fit([hue, inputSaturation, targetLightness], surfaces, dark, 3.1);
-  const accent = fit([accentHue, saturation, targetLightness], surfaces, dark, 3.1);
-  const secondary = split ? fit([secondHue, saturation, targetLightness], surfaces, dark, 3.1) : surface1;
+  const accent = fit([accentHue, saturation, targetLightness + (harmony === 'monochromatic' ? (dark ? 12 : -12) : 0)], surfaces, dark, 3.1);
+  const secondary = harmony === 'complementary' ? surface1
+    : fit([secondHue, saturation * .8, targetLightness + (dark ? 5 : -5)], surfaces, dark, 3.1);
+  const navigation = {
+    '90-10': dark ? [hue, 10, 15] : [210, 40, 98],
+    '80-20': [hue, 35, dark ? 17 : 94],
+    '70-20-10': [secondHue, dark ? 32 : 65, dark ? 20 : 92],
+    '60-30-10': [secondHue, 45, dark ? 15 : 18],
+  }[ratio] || surface1;
+  const navigationForeground = fit([hue, 16, dark || ratio === '60-30-10' ? 95 : 15],
+    [navigation], dark || ratio === '60-30-10', 4.6);
   const colors = {
+    navigation, 'navigation-foreground': navigationForeground,
     background: canvas, surface, 'surface-1': surface1, foreground,
     'muted-foreground': muted, border, primary, 'primary-foreground': foregroundFor(primary),
     secondary, 'secondary-foreground': foregroundFor(secondary),

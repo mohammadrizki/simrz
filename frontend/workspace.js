@@ -1,3 +1,6 @@
+import { observeQueueLayout, syncQueueColspan } from './queue-layout.js';
+import { setupPanels, WORKSPACE_WIDTH_KEY } from './panel-widths.js';
+
 const sidebarToggle = document.getElementById('workspace-sidebar-toggle');
 const sidebarContent = document.getElementById('workspace-sidebar-content');
 const rightToggle = document.getElementById('workspace-right-toggle');
@@ -6,40 +9,57 @@ const account = document.querySelector('.workspace-account');
 const clock = document.getElementById('workspace-clock');
 const desktop = window.matchMedia('(min-width: 1024px)');
 
+let leftPanel;
+let rightPanel;
 if (sidebarToggle && sidebarContent) {
   const preference = 'simrz-sidebar-collapsed';
 
   function updateSidebar(collapsed) {
     document.body.toggleAttribute('data-sidebar-collapsed', collapsed);
-    sidebarContent.hidden = collapsed;
+    sidebarContent.hidden = collapsed && !desktop.matches;
     sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
     sidebarToggle.setAttribute('aria-label', collapsed ? 'Bentangkan navigasi' : 'Lipat navigasi');
   }
 
   let mobileCollapsed = true;
-  const desktopCollapsed = () => localStorage.getItem(preference) === 'true';
+  const desktopCollapsed = () => {
+    try { return localStorage.getItem(preference) === 'true'; } catch { return false; }
+  };
   function updateForViewport() {
     updateSidebar(desktop.matches ? desktopCollapsed() : mobileCollapsed);
   }
   updateForViewport();
   desktop.addEventListener('change', updateForViewport);
-  sidebarToggle.addEventListener('click', () => {
-    const collapsed = !sidebarContent.hidden;
-    if (desktop.matches) localStorage.setItem(preference, String(collapsed));
-    else mobileCollapsed = collapsed;
-    updateSidebar(collapsed);
-  });
+  leftPanel = {
+    strip: sidebarToggle, isCollapsed: () => document.body.hasAttribute('data-sidebar-collapsed'),
+    setCollapsed(collapsed) {
+      if (desktop.matches) {
+        try { localStorage.setItem(preference, String(collapsed)); } catch { /* Keep current view. */ }
+      } else mobileCollapsed = collapsed;
+      updateSidebar(collapsed);
+    },
+  };
 }
 
 if (rightToggle && rightContent) {
   function updateRightPanel(collapsed) {
-    rightContent.hidden = collapsed;
+    if (collapsed) {
+      if (account) account.open = false;
+      if (rightContent.contains(document.activeElement)) rightToggle.focus();
+    }
     rightToggle.setAttribute('aria-expanded', String(!collapsed));
     rightToggle.setAttribute('aria-label', collapsed ? 'Bentangkan panel kanan' : 'Lipat panel kanan');
   }
-  rightToggle.addEventListener('click', () => updateRightPanel(!rightContent.hidden));
+  rightPanel = { strip: rightToggle, isCollapsed: () => rightToggle.getAttribute('aria-expanded') === 'false', setCollapsed: updateRightPanel };
+  account?.querySelector('summary').addEventListener('click', () => {
+    if (rightPanel.isCollapsed()) updateRightPanel(false);
+  });
   rightContent.addEventListener('workspace:expand-panel', () => updateRightPanel(false));
+  document.querySelector('[data-open-workspace-panel]')?.addEventListener('click', () => updateRightPanel(false));
 }
+
+const workspacePanels = setupPanels({ root: document.documentElement, left: leftPanel, right: rightPanel, desktop, storageKey: WORKSPACE_WIDTH_KEY });
+document.getElementById('workspace-reset-widths')?.addEventListener('click', () => workspacePanels.reset());
 
 const themePicker = document.getElementById('workspace-theme');
 themePicker?.addEventListener('change', () => {
@@ -90,14 +110,7 @@ tampilkanWaktu(document);
 if (document.getElementById('tabel-antrean')) {
   let posisiAntrean;
 
-  function aturLebarDetail() {
-    for (const detail of document.querySelectorAll('#tabel-antrean [data-conveyor-span]')) {
-      detail.colSpan = desktop.matches ? 7 : 4;
-    }
-  }
-
-  aturLebarDetail();
-  desktop.addEventListener('change', aturLebarDetail);
+  observeQueueLayout();
 
   function bukaDetail(tombol, terbuka) {
     const detail = document.getElementById(tombol.getAttribute('aria-controls'));
@@ -189,7 +202,7 @@ if (document.getElementById('tabel-antrean')) {
   document.body.addEventListener('htmx:afterSwap', (event) => {
     if (event.detail.target.id !== 'tabel-antrean' || !posisiAntrean) return;
     const tabel = document.getElementById('tabel-antrean');
-    aturLebarDetail();
+    syncQueueColspan();
     for (const tombol of tabel.querySelectorAll('[data-antrean-detail]')) {
       if (posisiAntrean.terbuka.has(tombol.getAttribute('aria-controls'))) bukaDetail(tombol, true);
     }

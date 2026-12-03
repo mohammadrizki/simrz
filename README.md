@@ -20,7 +20,7 @@ SIMRZ is a patient-centered hospital information system for Indonesian healthcar
 | Laboratory and radiology | Select examination tags in SOAP Plan, add clinical details in the right sidebar, and send requests to service queues. Results and their amendments remain accessible from the visit. |
 | Prescriptions and dispensing | Review medication lines detected in SOAP Plan or create a prescription manually. Pharmacy can approve or hold orders for clarification, prepare medications, and record handover. |
 | Pharmacy inventory | Manage stock receipts, batches, expiry dates, stocktakes, and returns. Dispensing allocates eligible stock by earliest expiry within a unit. **Stok Obat** offers 10, 25, 50, 100, custom, or all rows per page. |
-| Inpatient operations | Configure wards and beds, admit patients, view occupancy, transfer patients between beds or wards within a location, and release beds at discharge. |
+| Inpatient operations | Configure wards and beds, admit patients, view occupancy, transfer patients between beds or wards within a location, and release beds at discharge. Record CPPT, vital signs, and diagnoses, and send prescriptions and diagnostic orders from the inpatient encounter. |
 | Facility and access | Configure organizations, locations, service units, payers, and physician assignments. Limit staff access by unit and configure which services are available at each location. |
 | Clinical teaching | Assign patients to students, grant section-level read access, and review practice SOAP notes. Supervisors can request revisions and grade submissions with rubrics. Administrators manage rotations, placements, and teaching accounts. |
 
@@ -138,17 +138,25 @@ SIMRZ uses Argon2id password hashes, signed sessions, CSRF protection, and role-
 
 ## Theme Customizer
 
-Sign in and open **Account → Theme Customizer**, or visit `/theme-customizer`. The preview renders the actual SIMRZ patient-queue template with synthetic data and disabled service actions. **Terapkan Tema** applies the preview colors and Light/Dark mode to the SIMRZ workspace and sign-in page on the same browser. To return to a built-in theme, select one from **Account → Tema tampilan**.
+Sign in and open **right sidebar → Account → Theme Customizer**, or visit `/theme-customizer`. The preview renders the actual SIMRZ patient-queue template with synthetic data and disabled service actions. **Terapkan Tema** applies the preview colors and Light/Dark mode to the SIMRZ workspace and sign-in page on the same browser. To return to a built-in theme, select one from **Account → Tema tampilan**.
+
+The v5 workspace uses three panels and resizable medial strips on desktop. Click either strip to collapse or expand its panel, or use **Ctrl/Cmd+B** for the left panel and **Ctrl/Cmd+\** for the right. **Reset Lebar** restores 256 px and 320 px. The customizer offers Bento Grid, Standard Grid, Compact, and Spacious layouts, five color harmonies, and four color ratios from 90–10 to 60–30–10.
 
 - `src/styles/themes.css` defines the semantic tokens, Tailwind CSS v4 bindings, and the preview’s 60–30–10 color roles.
-- `src/theme-customizer/` handles palette selection, HSL harmony and contrast calculations, Preline initialization, and application to SIMRZ.
+- `src/theme-customizer/` handles palette selection, HSL harmony and contrast calculations, panel preferences, and application to SIMRZ.
 - `app/templates/theme_customizer.html` renders the dashboard preview and controls.
 - Run `npm ci` and `npm run build` to build SIMRZ and the customizer. Use `npm run build:theme` or `npm run dev:theme` to build or watch only the customizer. Run `npm run test:theme` for the color calculation and preference tests. If a Vite watcher is already active, run `npm run build:theme -- --bypass-lock` to build the separate customizer assets.
 
 
 ## Roadmap
 
-Planned work includes LIS/RIS integration, inpatient clinical documentation, ward-based teaching assignments, and additional facility profiles. Emergency registration and triage are available in the patient queue. The dedicated IGD workspace is still planned. [Facility profiles, mLITE mapping, and development roadmap](docs/DESIGN.md)
+Planned work includes LIS/RIS integration, ward-based teaching assignments, and additional facility profiles. The IGD menu opens the central patient queue filtered to emergency visits. Staff can filter by triage and register new emergency visits from the same workspace. [Facility profiles, mLITE mapping, and development roadmap](docs/DESIGN.md)
+
+## Indonesian address data
+
+Patient address autocomplete looks up village and subdistrict names in the local PostgreSQL table `referensi_wilayah`. Type the village after a comma, or after `Kelurahan` or `Desa`. If needed, add `, Kecamatan …` to narrow the candidates. Choose a candidate to fill in the district, regency or city, province, and postal code.
+
+The local index uses administrative names and codes from Cahya DSN's [wilayah snapshot](https://github.com/cahyadsn/wilayah/blob/c2eff0881e3c75b8822f8c84ea9d23affc11aadb/db/wilayah.sql). Postal codes come from the companion [wilayah_kodepos snapshot](https://github.com/cahyadsn/wilayah_kodepos/blob/ba8497156c5cc9bcbfc527f7b8875d403eda2354/json/wilayah_kodepos.min.json). SIMRZ joins the two by administrative code. The compressed snapshot seeds the indexed table during `uv run alembic upgrade head`. The upstream MIT notices are included for [wilayah](app/data/LICENSE-wilayah.txt) and [wilayah_kodepos](app/data/LICENSE-wilayah-kodepos.txt).
 
 ## Inspiration and attribution
 
