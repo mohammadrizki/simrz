@@ -13,13 +13,12 @@
 {% set klinis = role in ('admin', 'teacher', 'doctor', 'nurse') %}
 {% set loket = role in ('admin', 'registrar') %}
 {% set pembimbing = role in ('admin', 'teacher') %}
-{% set staf = klinis or loket or role == 'pharmacist' %}
 {% set beranda = '/mahasiswa' if role == 'student' else ('/rawat-jalan' if role == 'registrar' else ('/farmasi' if role == 'pharmacist' else ('/penunjang/' ~ role if role in ('laboratorium', 'radiologi') else '/'))) %}
 {% set layanan = [] %}
 {% if klinis or loket %}{% set layanan = layanan + [('rawat_jalan', '/rawat-jalan', 'Antrean Pasien')] %}{% endif %}
 {% if loket %}{% set layanan = layanan + [('pendaftaran', '/pendaftaran', 'Pendaftaran')] %}{% endif %}
 {% if klinis or loket %}{% set layanan = layanan + [('poli', '/pasien', 'Pasien')] %}{% endif %}
-{% if staf %}{% set layanan = layanan + [('igd', '/igd', 'IGD')] %}{% endif %}
+{% if klinis or loket %}{% set layanan = layanan + [('igd', '/igd', 'IGD')] %}{% endif %}
 {% if klinis or loket %}{% set layanan = layanan + [('rawat_inap', '/rawat-inap', 'Rawat Inap')] %}{% endif %}
 {% if role in ('admin', 'pharmacist') %}{% set layanan = layanan + [('farmasi', '/farmasi', 'Farmasi')] %}{% endif %}
 {% if role in ('admin', 'laboratorium') %}{% set layanan = layanan + [('laboratorium', '/penunjang/laboratorium', 'Laboratorium')] %}{% endif %}
@@ -75,7 +74,7 @@
     <div class="workspace-panel-layout">
       <div class="workspace-primary min-w-0">
         <header class="workspace-topbar">
-          <span class="workspace-topbar-title">SIMRZ</span>
+          <span class="workspace-topbar-title">{{ "Fasilitas Contoh" if preview_layout else request.state.nama_fasilitas or "SIMRZ" }}</span>
           {% if u %}<a class="workspace-mobile-panel-link workspace-button" href="#workspace-right-panel" data-open-workspace-panel>Panel kanan</a>{% endif %}
         </header>
         <div class="workspace-canvas space-y-4">

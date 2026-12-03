@@ -2,6 +2,7 @@ import './style.css';
 import './workspace.js';
 import './rubrik-pendidikan.js';
 import './pasien-tray.js';
+import { pasangAutocompleteAlamat } from './alamat-pasien.js';
 import './saran-katalog.js';
 import { pasangSaranIcd } from './saran-icd.js';
 import { ParameterPenunjang, PickerPenunjang, pasangPenunjangSoap } from './penunjang-soap.js';
@@ -12,6 +13,7 @@ import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 
 window.htmx = htmx;
+pasangAutocompleteAlamat();
 
 const CLINICAL_SNIPPETS = {
   soap_umum: `

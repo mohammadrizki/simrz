@@ -327,6 +327,7 @@ def test_admin_configures_masters_and_loket_filters_visits_by_location(env):
     login(c, "admin")
     token = csrf_of(c, "/fasilitas")
     assert c.post("/fasilitas/organisasi", data={"csrf_token": token, "nama": "Puskesmas Mawar"}).status_code == 303
+    assert 'class="workspace-topbar-title">Puskesmas Mawar</span>' in c.get("/rawat-jalan").text
     assert c.post("/fasilitas/lokasi", data={"kode": "pustu", "nama": "Pustu Desa A"}).status_code == 403
     assert c.post("/fasilitas/lokasi", data={"csrf_token": token, "kode": "spasi", "nama": "  "}).status_code == 422
     data = {"csrf_token": token, "kode": "pustu", "nama": "Pustu Desa A"}
@@ -733,6 +734,15 @@ def test_daftar_rawat_darurat_memakai_unit_igd_dan_penjamin(env, monkeypatch):
     assert visit.penjamin_id == env["penjamin"] and visit.unit_layanan_id == unit.id
     table = loket.get(f"{tujuan}/tabel", params={"posisi": "igd"}).text
     assert "Budi Santoso" in table and "Menunggu triase" in table
+    pintasan = loket.get("/igd")
+    assert pintasan.status_code == 303 and pintasan.headers["location"] == "/rawat-jalan?posisi=igd"
+    tampilan_igd = loket.get(pintasan.headers["location"]).text
+    assert "Antrean Pasien · IGD" in tampilan_igd
+    assert '<option value="igd" selected>Rawat darurat</option>' in tampilan_igd
+    assert "Belum triase · 1" in table and "Kuning · 0" in table
+    belum = loket.get(f"{tujuan}/tabel", params={"posisi": "igd", "triase": "belum"}).text
+    assert "Budi Santoso" in belum and 'triase=belum' in belum
+    assert loket.get(f"{tujuan}/tabel", params={"posisi": "igd", "triase": "lain"}).status_code == 422
 
     from app.database import settings
 
@@ -770,6 +780,10 @@ def test_daftar_rawat_darurat_memakai_unit_igd_dan_penjamin(env, monkeypatch):
     assert nurse.post("/simpan-soap", data=soap_data).status_code == 409
     saved = nurse.post(path, data=payload, headers=headers)
     assert saved.status_code == 200 and saved.json()["url"] == detail + "#triase"
+    belum = nurse.get(f"{tujuan}/tabel", params={"posisi": "igd", "triase": "belum"}).text
+    kuning = nurse.get(f"{tujuan}/tabel", params={"posisi": "igd", "triase": "kuning"}).text
+    assert "Budi Santoso" not in belum and "Tidak ada pasien IGD pada filter triase ini." in belum
+    assert "Budi Santoso" in kuning and "Kuning · 1" in kuning
     assert nurse.post(path, data=payload).status_code == 409
     history = nurse.get(detail).text
     assert "Triase sintetis IGD" in history
@@ -818,6 +832,50 @@ def test_daftar_rawat_darurat_memakai_unit_igd_dan_penjamin(env, monkeypatch):
     assert admin.post(diagnosis_path, data=diagnosis_payload).status_code == 409
 
 
+
+
+def test_autocomplete_wilayah_membedakan_nama_sama(env):
+    from csv import DictReader
+    from gzip import open as gzip_open
+    from pathlib import Path
+
+    from app.models import ReferensiWilayah
+
+    async def seed_wilayah():
+        sumber = Path(__file__).resolve().parents[1] / "app" / "data" / "wilayah-indonesia.csv.gz"
+        with gzip_open(sumber, "rt", encoding="utf-8", newline="") as file:
+            kandidat = [
+                ReferensiWilayah(
+                    **row, kelurahan_cari=row["kelurahan"].casefold(),
+                    kecamatan_cari=row["kecamatan"].casefold(),
+                )
+                for row in DictReader(file) if row["kelurahan"] == "Sukamaju"
+            ]
+        async with env["Session"]() as db:
+            db.add_all(kandidat)
+            await db.commit()
+
+    asyncio.run(seed_wilayah())
+    loket = client()
+    login(loket, "loket")
+    token = csrf_of(loket, "/pendaftaran")
+    url = "/api/cari-wilayah"
+    assert loket.post(url, data={"q": "Sukamaju"}).status_code == 403
+
+    headers = {"X-CSRF-Token": token}
+    pilihan = loket.post(url, data={"q": "Sukamaju"}, headers=headers)
+    assert pilihan.status_code == 200 and pilihan.headers["cache-control"] == "no-store"
+    assert pilihan.json()["total"] > 20
+    assert len({item["kecamatan"] for item in pilihan.json()["hasil"]}) > 1
+
+    terpilih = loket.post(url, data={"q": "Sukamaju", "kecamatan": "Cilodong"}, headers=headers).json()
+    assert terpilih["total"] == 1
+    assert terpilih["hasil"][0] == {
+        "kode": "32.76.08.1001", "kelurahan": "Sukamaju", "kecamatan": "Cilodong",
+        "kabupaten": "Kota Depok", "provinsi": "Jawa Barat", "kode_pos": "16415",
+    }
+    assert "data-alamat-pasien" in loket.get("/pendaftaran").text
+    assert "data-alamat-pasien" in loket.get("/rawat-jalan").text
 
 
 def test_antrean_searches_patient_master_by_number_nik_and_name(env):
@@ -2203,7 +2261,7 @@ def test_bangsal_admisi_and_discharge_keep_beds_and_unit_scope_consistent(env, m
     from uuid import uuid4
 
     from app.database import settings
-    from app.models import AdmisiRawatInap, TempatTidur
+    from app.models import AdmisiRawatInap, KatalogPemeriksaan, TempatTidur
 
     admin, loket, nurse, teacher = client(), client(), client(), client()
     login(admin, "admin")
@@ -2272,6 +2330,44 @@ def test_bangsal_admisi_and_discharge_keep_beds_and_unit_scope_consistent(env, m
         "csrf_token": token, "versi_icd": "10", "kode_icd": "R69", "keterangan": "Diagnosis inap sintetis",
     }).status_code == 303
     assert "Diagnosis inap sintetis" in nurse.get(chart).text
+
+    async def seed_katalog():
+        async with env["Session"]() as db:
+            db.add_all([
+                KatalogPemeriksaan(jenis="laboratorium", kode="LAB-INAP", nama="Lab sintetis inap"),
+                KatalogPemeriksaan(jenis="radiologi", kode="RAD-INAP", nama="Radiologi sintetis inap"),
+            ])
+            await db.commit()
+
+    asyncio.run(seed_katalog())
+    dokter = client()
+    login(dokter, "dokter")
+    resep_url = f"/farmasi/kunjungan/{visit}/resep/batch"
+    order_url = f"/penunjang/kunjungan/{visit}/soap"
+    resep = {"id_permintaan": str(uuid4()), "item": [
+        {"obat": "Obat Uji Inap", "aturan_pakai": "Instruksi uji", "jumlah": 1, "satuan": "unit"},
+    ]}
+    pemeriksaan = {"id_permintaan": str(uuid4()), "item": [
+        {"jenis": "laboratorium", "kode": "LAB-INAP", "nama": "Lab sintetis inap"},
+        {"jenis": "radiologi", "kode": "RAD-INAP", "nama": "Radiologi sintetis inap"},
+    ]}
+    dukungan = {"X-CSRF-Token": csrf_of(dokter, "/rawat-jalan")}
+    assert dokter.post(resep_url, json=resep, headers=dukungan).status_code == 404
+    assert dokter.post(order_url, json=pemeriksaan, headers=dukungan).status_code == 404
+    dokter_id, = db_rows(env, select(User.id).where(User.username == "dokter"))
+    assert admin.post("/fasilitas/akses-unit", data={
+        "csrf_token": token, "user_id": dokter_id, "unit_id": ward.id, "aktif": "true",
+    }).status_code == 303
+    workspace = dokter.get(chart).text
+    assert 'id="tray-resep-soap"' in workspace and 'id="tray-penunjang-soap"' in workspace
+    assert dokter.post(f"/farmasi/kunjungan/{visit}/stok-obat",
+                       data={"q": "Obat Uji Inap"}, headers=dukungan).status_code == 200
+    assert dokter.post(resep_url, json=resep, headers=dukungan).status_code == 201
+    assert dokter.post(order_url, json=pemeriksaan, headers=dukungan).status_code == 201
+    assert "Obat Uji Inap" in admin.get("/farmasi").text
+    assert "Lab sintetis inap" in admin.get("/penunjang/laboratorium").text
+    assert "Radiologi sintetis inap" in admin.get("/penunjang/radiologi").text
+
     assert nurse.post(f"{detail}/selesai", data={"csrf_token": nurse_token}).status_code == 303
     assert nurse.post(f"{detail}/selesai", data={"csrf_token": nurse_token}).status_code == 409
     assert "2 tersedia dari 2 tempat tidur" in nurse.get(base).text
@@ -2279,6 +2375,16 @@ def test_bangsal_admisi_and_discharge_keep_beds_and_unit_scope_consistent(env, m
     record, = db_rows(env, select(Kunjungan).where(Kunjungan.id == visit))
     admisi, = db_rows(env, select(AdmisiRawatInap))
     assert record.status == "selesai" and record.keluar_at == admisi.selesai_at
+    assert dokter.post(resep_url, json=resep, headers=dukungan).status_code == 200
+    assert dokter.post(order_url, json=pemeriksaan, headers=dukungan).status_code == 200
+    assert dokter.post(resep_url, json={**resep, "id_permintaan": str(uuid4())}, headers=dukungan).status_code == 409
+    assert dokter.post(order_url, json={**pemeriksaan, "id_permintaan": str(uuid4())}, headers=dukungan).status_code == 409
+    for layanan in ("farmasi", "laboratorium", "radiologi"):
+        queue = dokter.get("/rawat-jalan/tabel", params={"pekerjaan": layanan}).text
+        assert f'id="antrean-kunjungan-{visit}"' in queue and "Penunjang berlangsung" in queue
+    closed_chart = dokter.get(chart).text
+    assert all(nama in closed_chart for nama in ("Obat Uji Inap", "Lab sintetis inap", "Radiologi sintetis inap"))
+    assert 'id="tray-resep-soap"' not in closed_chart
     assert nurse.post("/simpan-soap", data=soap).status_code == 409
     assert nurse.post(vital_url, data={"csrf_token": nurse_token, "nadi": 73}).status_code == 409
     assert "Diagnosis inap sintetis" in nurse.get(chart).text

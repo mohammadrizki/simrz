@@ -30,6 +30,10 @@ LOKET = require_user(Role.REGISTRAR, Role.ADMIN)
 ANTREAN = require_user(Role.REGISTRAR, *PERAN_KLINIS)
 TahapAntrean = Literal["terdaftar", "diperiksa"]
 PrioritasTriase = Literal["merah", "kuning", "hijau"]
+FilterTriase = Literal["belum", "merah", "kuning", "hijau"]
+LABEL_TRIASE_ANTREAN = {
+    "belum": "Belum triase", "merah": "Merah", "kuning": "Kuning", "hijau": "Hijau",
+}
 POSISI_UTAMA = {"igd": "IGD", "rawat_jalan": "Rawat Jalan", "rawat_inap": "Rawat Inap"}
 POSISI_PENUNJANG = {"laboratorium": "Laboratorium", "radiologi": "Radiologi", "farmasi": "Farmasi"}
 STATUS_PENUNJANG_AKTIF = {
@@ -73,7 +77,7 @@ async def antrean(
     no_rm: str = "",
     lokasi_id: int | None = None,
     tahap: TahapAntrean | None = None, posisi: PosisiAntrean = None,
-    pekerjaan: PekerjaanAntrean = None, unit_id: UnitAntrean = None,
+    pekerjaan: PekerjaanAntrean = None, unit_id: UnitAntrean = None, triase: FilterTriase | None = None,
     user: User = Depends(ANTREAN),
     db: AsyncSession = Depends(get_db),
 ):
@@ -85,7 +89,7 @@ async def antrean(
     lokasi = (await db.scalars(lokasi_query)).all()
     if lokasi_id is not None and all(item.id != lokasi_id for item in lokasi):
         raise HTTPException(404, "Lokasi tidak ditemukan.")
-    ringkasan = await tabel_antrean_data(db, user, lokasi_id, tahap, posisi, pekerjaan, unit_id)
+    ringkasan = await tabel_antrean_data(db, user, lokasi_id, tahap, posisi, pekerjaan, unit_id, triase)
     boleh_daftar = user.role in (Role.REGISTRAR, Role.ADMIN)
     unit = []
     penjamin = []
@@ -107,7 +111,7 @@ async def antrean(
         )).all()
         penjamin = (await db.scalars(select(Penjamin).order_by(Penjamin.nama))).all()
     return templates.TemplateResponse(request=request, name="rawat_jalan.html", context={
-        "active_menu": "rawat_jalan",
+        "active_menu": "igd" if ringkasan["posisi"] == "igd" else "rawat_jalan",
         **ringkasan,
         "pasien_terpilih": pasien_terpilih,
         "lokasi": lokasi,
@@ -135,7 +139,7 @@ def posisi_cocok(baris, posisi: str | None, unit_id: int | None) -> bool:
 
 async def tabel_antrean_data(
     db: AsyncSession, user: User, lokasi_id: int | None, tahap: TahapAntrean | None,
-    posisi: str | None, pekerjaan: str | None, unit: str | None,
+    posisi: str | None, pekerjaan: str | None, unit: str | None, triase: FilterTriase | None,
 ):
     posisi = posisi or None
     pekerjaan = pekerjaan or None
@@ -144,6 +148,7 @@ async def tabel_antrean_data(
         pekerjaan, posisi = pekerjaan or posisi, None
     elif posisi and posisi.startswith("unit:"):
         unit_id, posisi = unit_id or int(posisi.split(":")[1]), None
+    triase = triase if posisi == "igd" else None
     unit_query = (
         select(UnitLayanan, Lokasi.nama).join(Lokasi)
         .where(cakupan.unit_diizinkan(UnitLayanan.id, user))
@@ -242,6 +247,7 @@ async def tabel_antrean_data(
     hasil = []
     jumlah_tahap = {"terdaftar": 0, "diperiksa": 0}
     jumlah_pasien = 0
+    jumlah_triase = dict.fromkeys(LABEL_TRIASE_ANTREAN, 0)
     for kunjungan_pasien in per_pasien.values():
         if pekerjaan and not any(
             jenis == pekerjaan and status in STATUS_PENUNJANG_AKTIF[pekerjaan]
@@ -258,6 +264,13 @@ async def tabel_antrean_data(
             cocok = [baris for baris in cocok if baris["rawat_jalan"] and baris["kunjungan"].status == tahap]
             if not cocok:
                 continue
+        if posisi == "igd":
+            for kategori in {baris["prioritas"] or "belum" for baris in cocok}:
+                jumlah_triase[kategori] += 1
+            if triase is not None:
+                cocok = [baris for baris in cocok if (baris["prioritas"] or "belum") == triase]
+                if not cocok:
+                    continue
         kandidat = cocok
         utama = min(kandidat, key=lambda baris: (
             not baris["aktif"], URUTAN_POSISI[baris["kunjungan"].jenis],
@@ -281,6 +294,7 @@ async def tabel_antrean_data(
         "antrean": hasil, "jumlah_pasien": jumlah_pasien,
         "jumlah_terdaftar": jumlah_tahap["terdaftar"], "jumlah_diperiksa": jumlah_tahap["diperiksa"],
         "lokasi_id": lokasi_id, "tahap": tahap, "posisi": posisi, "pekerjaan": pekerjaan, "unit_id": unit_id,
+        "triase": triase, "jumlah_triase": jumlah_triase, "label_triase_antrean": LABEL_TRIASE_ANTREAN,
         "posisi_utama": POSISI_UTAMA, "posisi_penunjang": POSISI_PENUNJANG, "filter_unit": filter_unit,
         "boleh_daftar": user.role in (Role.REGISTRAR, Role.ADMIN), "boleh_periksa": user.role in PERAN_KLINIS,
     }
@@ -289,7 +303,7 @@ async def tabel_antrean_data(
 @router.get("/tabel", response_class=HTMLResponse)
 async def tabel_antrean(
     request: Request, lokasi_id: int | None = None, tahap: TahapAntrean | None = None, posisi: PosisiAntrean = None,
-    pekerjaan: PekerjaanAntrean = None, unit_id: UnitAntrean = None,
+    pekerjaan: PekerjaanAntrean = None, unit_id: UnitAntrean = None, triase: FilterTriase | None = None,
     user: User = Depends(ANTREAN), db: AsyncSession = Depends(get_db),
 ):
     if lokasi_id is not None:
@@ -300,7 +314,7 @@ async def tabel_antrean(
             )
         ):
             raise HTTPException(404, "Lokasi tidak ditemukan.")
-    context = await tabel_antrean_data(db, user, lokasi_id, tahap, posisi, pekerjaan, unit_id)
+    context = await tabel_antrean_data(db, user, lokasi_id, tahap, posisi, pekerjaan, unit_id, triase)
     return templates.TemplateResponse(
         request=request, name="partials/tabel_antrean.html", context=context,
         headers={"Cache-Control": "no-store"},

@@ -25,19 +25,34 @@
 </ol>
 {% endmacro %}
 
-{% macro url_antrean(path, tahap) -%}
+{% macro url_antrean(path, tahap, kategori_triase=none) -%}
   {%- set parameter = {} -%}
   {%- if lokasi_id is not none -%}{%- set parameter = dict(parameter, lokasi_id=lokasi_id) -%}{%- endif -%}
   {%- if tahap -%}{%- set parameter = dict(parameter, tahap=tahap) -%}{%- endif -%}
   {%- if posisi -%}{%- set parameter = dict(parameter, posisi=posisi) -%}{%- endif -%}
   {%- if unit_id is not none -%}{%- set parameter = dict(parameter, unit_id=unit_id) -%}{%- endif -%}
   {%- if pekerjaan -%}{%- set parameter = dict(parameter, pekerjaan=pekerjaan) -%}{%- endif -%}
+  {%- if kategori_triase -%}{%- set parameter = dict(parameter, triase=kategori_triase) -%}{%- endif -%}
   {{- path -}}{% if parameter %}?{{ parameter|urlencode }}{% endif %}
 {%- endmacro %}
 
 <div id="tabel-antrean" class="conveyor overflow-hidden rounded-xl border border-ui-line bg-ui-content"
-  hx-get="{{ url_antrean('/rawat-jalan/tabel', tahap) }}"
+  hx-get="{{ url_antrean('/rawat-jalan/tabel', tahap, triase) }}"
   hx-trigger="antrean:refresh" hx-sync="this:replace" hx-swap="outerHTML">
+  {% if posisi == 'igd' %}
+  <nav aria-label="Filter triase IGD" class="flex flex-wrap gap-2 border-b border-ui-line px-3 py-2 text-sm">
+    <a href="{{ url_antrean('/rawat-jalan', tahap) }}"{% if not triase %} aria-current="page"{% endif %}
+       class="rounded-lg px-3 py-2 font-medium {{ 'bg-ui-selection text-ui-on-selection' if not triase else 'text-ui-text hover:bg-ui-toolbar' }}">
+      Semua IGD · {{ jumlah_pasien }}
+    </a>
+    {% for nilai, label in label_triase_antrean.items() %}
+    <a href="{{ url_antrean('/rawat-jalan', tahap, nilai) }}"{% if triase == nilai %} aria-current="page"{% endif %}
+       class="rounded-lg px-3 py-2 font-medium {{ 'bg-ui-selection text-ui-on-selection' if triase == nilai else 'text-ui-text hover:bg-ui-toolbar' }}">
+      {{ label }} · {{ jumlah_triase[nilai] }}
+    </a>
+    {% endfor %}
+  </nav>
+  {% endif %}
   {% if posisi == 'rawat_jalan' or (not posisi and not unit_id and not pekerjaan) %}
   <nav aria-label="Tahap antrean" class="flex flex-wrap gap-2 border-b border-ui-line px-3 py-2 text-sm">
     {% for nilai, label, jumlah in [(none, 'Semua terpantau', jumlah_pasien),
@@ -193,7 +208,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" data-conveyor-span class="text-ui-muted">{{ 'Tidak ada kunjungan pada tahap ini.' if tahap else ('Tidak ada pasien pada posisi ini.' if posisi or unit_id else ('Tidak ada pasien dengan pekerjaan aktif ini.' if pekerjaan else 'Tidak ada pasien yang sedang dipantau.')) }}</td></tr>
+        <tr><td colspan="7" data-conveyor-span class="text-ui-muted">{{ 'Tidak ada pasien IGD pada filter triase ini.' if triase else ('Tidak ada kunjungan pada tahap ini.' if tahap else ('Tidak ada pasien pada posisi ini.' if posisi or unit_id else ('Tidak ada pasien dengan pekerjaan aktif ini.' if pekerjaan else 'Tidak ada pasien yang sedang dipantau.'))) }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

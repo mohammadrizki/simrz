@@ -5,9 +5,11 @@ import time
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.models import Organisasi
 from app.models.auth import PERAN_PENUNJANG, Role, User
 
 _ph = PasswordHasher()
@@ -55,8 +57,15 @@ async def current_user_optional(request: Request, db: AsyncSession) -> User | No
     uid = request.session.get("user_id")
     if not uid:
         return None
-    user = await db.get(User, uid)
-    return user if user and user.is_active else None
+    hasil = (await db.execute(
+        select(User, Organisasi.nama).outerjoin(Organisasi, Organisasi.id == 1)
+        .where(User.id == uid, User.is_active.is_(True))
+    )).one_or_none()
+    if hasil is None:
+        return None
+    user, nama_fasilitas = hasil
+    request.state.nama_fasilitas = nama_fasilitas
+    return user
 
 
 def require_user(*roles: Role):

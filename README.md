@@ -20,7 +20,7 @@ SIMRZ is a patient-centered hospital information system for Indonesian healthcar
 | Laboratory and radiology | Select examination tags in SOAP Plan, add clinical details in the right sidebar, and send requests to service queues. Results and their amendments remain accessible from the visit. |
 | Prescriptions and dispensing | Review medication lines detected in SOAP Plan or create a prescription manually. Pharmacy can approve or hold orders for clarification, prepare medications, and record handover. |
 | Pharmacy inventory | Manage stock receipts, batches, expiry dates, stocktakes, and returns. Dispensing allocates eligible stock by earliest expiry within a unit. **Stok Obat** offers 10, 25, 50, 100, custom, or all rows per page. |
-| Inpatient operations | Configure wards and beds, admit patients, view occupancy, transfer patients between beds or wards within a location, and release beds at discharge. |
+| Inpatient operations | Configure wards and beds, admit patients, view occupancy, transfer patients between beds or wards within a location, and release beds at discharge. Record CPPT, vital signs, and diagnoses, and send prescriptions and diagnostic orders from the inpatient encounter. |
 | Facility and access | Configure organizations, locations, service units, payers, and physician assignments. Limit staff access by unit and configure which services are available at each location. |
 | Clinical teaching | Assign patients to students, grant section-level read access, and review practice SOAP notes. Supervisors can request revisions and grade submissions with rubrics. Administrators manage rotations, placements, and teaching accounts. |
 
@@ -135,7 +135,13 @@ The v5 workspace uses three panels and resizable medial strips on desktop. Click
 
 ## Roadmap
 
-Planned work includes LIS/RIS integration, inpatient clinical documentation, ward-based teaching assignments, and additional facility profiles. Emergency registration and triage are available in the patient queue. The dedicated IGD workspace is still planned. [Facility profiles, mLITE mapping, and development roadmap](docs/DESIGN.md)
+Planned work includes LIS/RIS integration, ward-based teaching assignments, and additional facility profiles. The IGD menu opens the central patient queue filtered to emergency visits. Staff can filter by triage and register new emergency visits from the same workspace. [Facility profiles, mLITE mapping, and development roadmap](docs/DESIGN.md)
+
+## Indonesian address data
+
+Patient address autocomplete looks up village and subdistrict names in the local PostgreSQL table `referensi_wilayah`. Type the village after a comma, or after `Kelurahan` or `Desa`. If needed, add `, Kecamatan …` to narrow the candidates. Choose a candidate to fill in the district, regency or city, province, and postal code.
+
+The local index uses administrative names and codes from Cahya DSN's [wilayah snapshot](https://github.com/cahyadsn/wilayah/blob/c2eff0881e3c75b8822f8c84ea9d23affc11aadb/db/wilayah.sql). Postal codes come from the companion [wilayah_kodepos snapshot](https://github.com/cahyadsn/wilayah_kodepos/blob/ba8497156c5cc9bcbfc527f7b8875d403eda2354/json/wilayah_kodepos.min.json). SIMRZ joins the two by administrative code. The compressed snapshot seeds the indexed table during `uv run alembic upgrade head`. The upstream MIT notices are included for [wilayah](app/data/LICENSE-wilayah.txt) and [wilayah_kodepos](app/data/LICENSE-wilayah-kodepos.txt).
 
 ## Inspiration and attribution
 

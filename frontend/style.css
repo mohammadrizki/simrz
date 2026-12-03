@@ -51,7 +51,7 @@
   background: color-mix(in srgb, var(--ui-content) 88%, transparent);
   backdrop-filter: blur(8px);
 }
-.workspace-topbar-title { font-size: .875rem; font-weight: 650; }
+.workspace-topbar-title { min-width: 0; overflow-wrap: anywhere; font-size: .875rem; font-weight: 650; }
 .workspace-brand { display: block; width: fit-content; margin-bottom: 1.125rem; }
 
 .simrz-logo {
@@ -555,9 +555,18 @@
 .workspace-right-panel:has(#workspace-right-toggle[aria-expanded="false"]) {
   .workspace-panel-scroll { padding-inline: .625rem; }
   :is(.workspace-account-name, .workspace-avatar, .workspace-account-menu, .workspace-quick-access h2,
-      .workspace-nav-label, .workspace-right-sidebar, .workspace-account > summary::after) { display: none; }
+      .workspace-nav-label, .workspace-right-sidebar) { display: none; }
+  .workspace-account > summary::after { content: none; }
+  .workspace-account { margin-bottom: .25rem; }
   .workspace-account-icon { display: block; }
-  :is(.workspace-account > summary, .workspace-shortcut) { justify-content: center; padding-inline: 0; }
+  :is(.workspace-account > summary, .workspace-shortcut) {
+    display: flex;
+    justify-content: center;
+    min-height: 2.25rem;
+    padding: .5rem 0;
+  }
+  .workspace-account > summary { border: 0; background: transparent; }
+  .workspace-account > summary:hover { background: var(--ui-support); }
 }
 
 @media (max-width: 63.999rem) {
@@ -567,3 +576,5 @@
     :is(.workspace-account > summary, .workspace-shortcut) { width: 2.5rem; min-height: 2.5rem; }
   }
 }
+
+[data-kandidat-wilayah] [aria-selected="true"] { background: var(--ui-selection); }
