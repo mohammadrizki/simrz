@@ -5,10 +5,11 @@
 {% block global_patient_search %}{% endblock %}
 
 {% block content %}
-<div class="space-y-4">
+<div class="antrean-workspace space-y-4">
   <h1 class="text-xl font-semibold text-ui-text">Antrean Pasien</h1>
+  <div class="antrean-controls">
   {% if boleh_daftar and unit and penjamin %}
-  <div class="flex flex-wrap items-start gap-3">
+  <div class="antrean-search-row">
     {% with pencarian_antrean=true %}
       {% include "partials/pencarian_pasien_global.html" %}
     {% endwith %}
@@ -18,6 +19,8 @@
   {% else %}
   {% include "partials/pencarian_pasien_global.html" %}
   {% endif %}
+  {% include "partials/filter_posisi_antrean.html" %}
+  </div>
   {% if boleh_daftar and unit and penjamin %}
   <section id="panel-daftar-kunjungan" class="patient-panel" aria-labelledby="judul-daftar-kunjungan"{% if not pasien_terpilih %} hidden{% endif %}>
     <div class="flex items-center justify-between gap-3 border-b border-ui-line px-5 py-4">
@@ -71,8 +74,6 @@
     </form>
   </section>
   {% endif %}
-  <div id="antrean-sidebar-mobile"></div>
-  {% include "partials/filter_posisi_antrean.html" %}
   {% if lokasi|length > 1 %}
   <nav aria-label="Lokasi antrean" class="flex flex-wrap gap-3 text-sm">
     {% set params = {} %}

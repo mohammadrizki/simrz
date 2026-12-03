@@ -123,10 +123,12 @@ FastAPI serves the modules in one application. Async SQLAlchemy handles PostgreS
 
 ## Theme Customizer
 
-Sign in and open **Account → Theme Customizer**, or visit `/theme-customizer`. The preview renders the actual SIMRZ patient-queue template with synthetic data and disabled service actions. **Terapkan Tema** applies the preview colors and Light/Dark mode to the SIMRZ workspace and sign-in page on the same browser. To return to a built-in theme, select one from **Account → Tema tampilan**.
+Sign in and open **right sidebar → Account → Theme Customizer**, or visit `/theme-customizer`. The preview renders the actual SIMRZ patient-queue template with synthetic data and disabled service actions. **Terapkan Tema** applies the preview colors and Light/Dark mode to the SIMRZ workspace and sign-in page on the same browser. To return to a built-in theme, select one from **Account → Tema tampilan**.
+
+The v5 workspace uses three panels and resizable medial strips on desktop. Click either strip to collapse or expand its panel, or use **Ctrl/Cmd+B** for the left panel and **Ctrl/Cmd+\** for the right. **Reset Lebar** restores 256 px and 320 px. The customizer offers Bento Grid, Standard Grid, Compact, and Spacious layouts, five color harmonies, and four color ratios from 90–10 to 60–30–10.
 
 - `src/styles/themes.css` defines the semantic tokens, Tailwind CSS v4 bindings, and the preview’s 60–30–10 color roles.
-- `src/theme-customizer/` handles palette selection, HSL harmony and contrast calculations, Preline initialization, and application to SIMRZ.
+- `src/theme-customizer/` handles palette selection, HSL harmony and contrast calculations, panel preferences, and application to SIMRZ.
 - `app/templates/theme_customizer.html` renders the dashboard preview and controls.
 - Run `npm ci` and `npm run build` to build SIMRZ and the customizer. Use `npm run build:theme` or `npm run dev:theme` to build or watch only the customizer. Run `npm run test:theme` for the color calculation and preference tests. If a Vite watcher is already active, run `npm run build:theme -- --bypass-lock` to build the separate customizer assets.
 

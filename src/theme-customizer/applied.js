@@ -1,3 +1,4 @@
+import { observeQueueLayout } from '../../frontend/queue-layout.js';
 import { hexToHsl, makeTheme } from './colors.js';
 import { APPLIED_THEME_KEY, validTheme } from './preferences.js';
 
@@ -5,22 +6,24 @@ const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
 
 function applyTheme(theme) {
   const root = document.documentElement;
-  const { tokens } = makeTheme(theme.hex, theme.harmony, theme.dark);
+  const { tokens } = makeTheme(theme.hex, theme.harmony, theme.dark, theme.ratio);
   const [hue, saturation] = hexToHsl(theme.hex);
   const paint = {
     ...tokens,
     'ui-canvas': tokens.background,
     'ui-content': tokens.surface,
     'ui-support': tokens['surface-1'],
+    'workspace-nav-background': tokens.navigation,
+    'workspace-nav-foreground': tokens['navigation-foreground'],
     'ui-toolbar': tokens['surface-1'],
     'ui-text': tokens.foreground,
     'ui-muted': tokens['muted-foreground'],
-    'ui-line': tokens.border,
+    'ui-line': 'color-mix(in srgb, var(--border) 34%, var(--surface))',
     'ui-control-line': tokens.border,
     'ui-action': tokens.primary,
     'ui-action-hover': 'color-mix(in srgb, var(--primary) 88%, var(--background))',
     'ui-on-action': tokens['primary-foreground'],
-    'ui-selection': 'color-mix(in srgb, var(--accent) 15%, var(--surface))',
+    'ui-selection': 'color-mix(in srgb, var(--primary) 14%, var(--surface))',
     'ui-on-selection': tokens.foreground,
     'ui-focus': tokens.primary,
   };
@@ -40,11 +43,36 @@ function applyTheme(theme) {
     + Object.entries(paint).map(([key, value]) => `--${key}: ${value};`).join(' ') + ' }';
   if (!style.isConnected) document.head.append(style);
   root.dataset.customTheme = '';
+  root.dataset.workspaceLayout = theme.layout;
   root.classList.toggle('dark', theme.dark);
 
 }
 
 function aktifkanPratinjau() {
+  const desktop = window.matchMedia('(min-width: 64rem)');
+  const sidebar = document.getElementById('workspace-sidebar-content');
+  const sidebarToggle = document.getElementById('workspace-sidebar-toggle');
+  const rightContent = document.getElementById('workspace-right-content');
+  const rightToggle = document.getElementById('workspace-right-toggle');
+  observeQueueLayout();
+
+  function setCollapsed(content, toggle, collapsed) {
+    if (!content || !toggle) return;
+    if (content === sidebar) content.hidden = collapsed && !desktop.matches;
+    if (content === rightContent && collapsed) {
+      const account = rightContent.querySelector('.workspace-account');
+      if (account) account.open = false;
+    }
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    if (content === sidebar) document.body.toggleAttribute('data-sidebar-collapsed', collapsed);
+  }
+
+  function updateViewport() {
+    setCollapsed(sidebar, sidebarToggle, !desktop.matches);
+  }
+  updateViewport();
+  desktop.addEventListener('change', updateViewport);
+
   document.addEventListener('submit', event => event.preventDefault(), true);
   document.addEventListener('auxclick', event => {
     if (event.target.closest('a')) event.preventDefault();
@@ -53,12 +81,19 @@ function aktifkanPratinjau() {
     if (event.target.closest('a')) event.preventDefault();
     const strip = event.target.closest('#workspace-sidebar-toggle, #workspace-right-toggle');
     if (strip) {
-      const isi = document.getElementById(strip.getAttribute('aria-controls'));
-      isi.hidden = !isi.hidden;
-      strip.setAttribute('aria-expanded', String(!isi.hidden));
-      if (strip.id === 'workspace-sidebar-toggle') {
-        document.body.toggleAttribute('data-sidebar-collapsed', isi.hidden);
-      }
+      const content = document.getElementById(strip.getAttribute('aria-controls'));
+      setCollapsed(content, strip, strip.getAttribute('aria-expanded') === 'true');
+    }
+    if (event.target.closest('.workspace-account > summary') && rightToggle.getAttribute('aria-expanded') === 'false') {
+      setCollapsed(rightContent, rightToggle, false);
+    }
+    if (event.target.closest('[data-open-workspace-panel]')) {
+      setCollapsed(rightContent, rightToggle, false);
+      rightContent.scrollIntoView({ block: 'start' });
+    }
+    if (event.target.closest('#buka-pasien-baru')) {
+      document.getElementById('tray-pasien-baru').hidden = false;
+      setCollapsed(rightContent, rightToggle, false);
     }
     const detail = event.target.closest('[data-antrean-detail]');
     if (detail) {
@@ -97,6 +132,7 @@ function pulihkanTema() {
     }
     document.getElementById('simrz-custom-theme')?.remove();
     delete document.documentElement.dataset.customTheme;
+    delete document.documentElement.dataset.workspaceLayout;
     document.documentElement.classList.remove('dark');
   }, { once: true });
 }

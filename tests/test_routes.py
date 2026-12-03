@@ -128,7 +128,7 @@ def test_student_cannot_touch_real_chart_or_write_to_it(env):
     assert c.get("/rawat-jalan/tabel").status_code == 403
     assert c.get(f"/pasien/{env['p1']}").status_code == 403
     page = c.get("/mahasiswa").text
-    assert 'aria-current="page">Pasien Saya' in page
+    assert 'aria-label="Pasien Saya" title="Pasien Saya" aria-current="page"' in page
     assert 'href="/fasilitas"' not in page
     assert 'id="global-patient-search"' not in page
     r = c.post("/simpan-soap", headers={"X-CSRF-Token": token}, data={"pasien_id": env["p1"], "kunjungan_id": 1, "soap_data": "{}"})
@@ -302,7 +302,7 @@ def test_registrar_limited_to_registration(env):
     c = client(); login(c, "loket")
     page = c.get("/pendaftaran")
     assert page.status_code == 200
-    assert 'aria-current="page">Pendaftaran' in page.text
+    assert 'aria-label="Pendaftaran" title="Pendaftaran" aria-current="page"' in page.text
     assert 'href="/fasilitas"' not in page.text
     search = c.get("/api/cari-pasien", params={"q": "Budi"})
     path = f"/pasien/{env['p1']}"
@@ -665,6 +665,10 @@ def test_pasien_baru_tray_reuses_registration_and_returns_rm(env):
     assert "<title>Antrean Pasien" in page and ">Antrean Pasien</h1>" in page
     nav = page.split('class="workspace-sidebar"', 1)[1].split("</aside>", 1)[0]
     assert nav.index('href="/rawat-jalan"') < nav.index('href="/pendaftaran"')
+    assert 'class="workspace-nav-label"' in nav and '<svg width="20" height="20"' in nav
+    assert 'aria-label="Akses cepat"' not in nav
+    panel = page.split('<aside id="workspace-right-panel"', 1)[1]
+    assert panel.index('class="workspace-account"') < panel.index('aria-label="Akses cepat"')
     assert 'placeholder="Cari No. RM / NIK / nama"' in page
     assert "+ Daftarkan Pasien Baru" in page
     assert 'id="tray-cari-pasien"' not in page

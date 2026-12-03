@@ -1,0 +1,107 @@
+/* Semantic Tokens & CSS Variables untuk 3-Panel + Resizable Medial Strips */
+:root {
+  --bg-canvas: #f8fafc;       /* Latar Belakang Utama */
+  --bg-surface: #ffffff;      /* Permukaan Kartu */
+  --bg-secondary: #f8fafc;    /* Area Sekunder (Sidebar Kiri) */
+  --text-secondary: #1e293b;  /* Teks di Sidebar Kiri */
+  --border-color: #e2e8f0;    /* Garis Batas */
+  
+  --color-primary: #2563eb;   /* Aksen Utama (10%) */
+  --color-primary-soft: #dbeafe;
+  --color-accent-2: #0ea5e9;  /* Warna Harmoni ke-2 */
+  --color-accent-3: #6366f1;  /* Warna Harmoni ke-3 */
+
+  --grid-gap: 1.5rem;         /* 24px (8-point grid) */
+  --card-padding: 1.5rem;     /* 24px */
+}
+
+body {
+  background-color: var(--bg-canvas);
+  transition: background-color 0.3s ease;
+}
+
+/* Matikan transisi CSS saat pengguna sedang menyeret (dragging) strip agar mulus 60fps */
+body.is-resizing,
+body.is-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  transition: none !important;
+}
+
+.theme-sidebar {
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  border-color: var(--border-color);
+}
+
+.theme-card {
+  background-color: var(--bg-surface);
+  border-color: var(--border-color);
+  padding: var(--card-padding);
+  transition: all 0.3s ease;
+}
+
+.theme-grid {
+  gap: var(--grid-gap);
+  transition: gap 0.3s ease;
+}
+
+.btn-primary-theme {
+  background-color: var(--color-primary);
+  color: #ffffff;
+  transition: opacity 0.2s ease, background-color 0.3s ease;
+}
+
+.btn-primary-theme:hover {
+  opacity: 0.9;
+}
+
+.badge-theme-1 {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.dot-accent-2 {
+  background-color: var(--color-accent-2);
+}
+
+.dot-accent-3 {
+  background-color: var(--color-accent-3);
+}
+
+/* Efek Hover & Active pada Medial Vertical Strip */
+.medial-strip {
+  position: relative;
+}
+.medial-strip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background-color: transparent;
+  transition: background-color 0.2s ease;
+}
+.medial-strip:hover::after,
+.medial-strip.is-dragging::after {
+  background-color: var(--color-primary);
+}
+
+/* Sembunyikan label sidebar saat lebar menciut ke mode icon rail */
+#left-panel.is-collapsed .sidebar-label {
+  opacity: 0;
+  width: 0;
+  display: none;
+}
+
+/* Rotasi Chevron pada Strip Kiri saat Collapsed */
+#left-medial-strip.is-collapsed #left-strip-chevron {
+  transform: rotate(180deg);
+}
+
+/* Rotasi Chevron pada Strip Kanan saat Collapsed */
+#right-medial-strip.is-collapsed #right-strip-chevron {
+  transform: rotate(180deg);
+}

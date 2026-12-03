@@ -1,8 +1,8 @@
-import { HSStaticMethods } from 'preline/non-auto';
 import prelineThemes from '../../frontend/preline-themes.css?raw';
 import tailwindPalette from 'tailwindcss-v4/theme.css?raw';
 import { hexToHsl, hslToRgb, makeTheme, rgbToHex, themeCss } from './colors.js';
-import { APPLIED_THEME_KEY, validTheme } from './preferences.js';
+import { setupPanels, WORKSPACE_WIDTH_KEY } from '../../frontend/panel-widths.js';
+import { APPLIED_THEME_KEY, HARMONIES, LAYOUTS, RATIOS, validTheme } from './preferences.js';
 import '../styles/themes.css';
 
 const presetPicker = document.getElementById('theme-preset');
@@ -26,20 +26,26 @@ themeStyle.id = 'customizer-theme';
 document.head.append(themeStyle);
 
 let saved;
+let applied;
 try {
   saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+  applied = validTheme(JSON.parse(localStorage.getItem(APPLIED_THEME_KEY) || 'null'));
 } catch {
   saved = null;
 }
 
 const hasOption = (element, value) => Array.from(element.options).some(option => option.value === value);
+saved ??= applied ? { ...applied, preset: 'custom', family: '' } : null;
+
 const state = {
   ...defaultPresets.oceanic,
   preset: hasOption(presetPicker, saved?.preset) ? saved.preset : 'oceanic',
   dark: saved?.dark === true,
+  layout: LAYOUTS.includes(saved?.layout) ? saved.layout : 'standard',
+  ratio: RATIOS.includes(saved?.ratio) ? saved.ratio : '60-30-10',
 };
 if (/^#[0-9a-f]{6}$/i.test(saved?.hex)) state.hex = saved.hex.toLowerCase();
-if (['complementary', 'split'].includes(saved?.harmony)) state.harmony = saved.harmony;
+if (HARMONIES.includes(saved?.harmony)) state.harmony = saved.harmony;
 if (hasOption(familyPicker, saved?.family)) state.family = saved.family;
 
 const canvas = document.createElement('canvas');
@@ -89,6 +95,66 @@ function renderShades() {
   if (activeLevel) shades.querySelector(`[data-level="${activeLevel}"]`)?.focus();
 }
 
+const workspace = document.querySelector('.customizer-workspace');
+const desktop = window.matchMedia('(min-width: 64rem)');
+const viewport = document.querySelector('.customizer-viewport');
+function fitPreview() {
+  const width = viewport.clientWidth;
+  const height = viewport.clientHeight;
+  if (!width || !height) return;
+  const virtual = desktop.matches ? Math.max(1280, width) : width;
+  const scale = width / virtual;
+  preview.style.width = `${virtual}px`;
+  preview.style.height = `${height / scale}px`;
+  preview.style.transform = `scale(${scale})`;
+}
+new ResizeObserver(fitPreview).observe(viewport);
+desktop.addEventListener('change', fitPreview);
+const controls = document.getElementById('theme-controls');
+const leftStrip = document.getElementById('customizer-left-strip');
+const rightStrip = document.getElementById('customizer-right-strip');
+
+function setLeftCollapsed(collapsed) {
+  workspace.toggleAttribute('data-left-collapsed', collapsed);
+  leftStrip.setAttribute('aria-expanded', String(!collapsed));
+  leftStrip.setAttribute('aria-label', collapsed ? 'Bentangkan navigasi' : 'Lipat navigasi');
+}
+
+function setRightCollapsed(collapsed) {
+  workspace.toggleAttribute('data-right-collapsed', collapsed);
+  rightStrip.setAttribute('aria-expanded', String(!collapsed));
+  rightStrip.setAttribute('aria-label', collapsed ? 'Bentangkan pengaturan tema' : 'Lipat pengaturan tema');
+  controls.hidden = collapsed;
+  if (collapsed && controls.contains(document.activeElement)) rightStrip.focus();
+}
+
+const panels = setupPanels({
+  root: workspace, desktop, storageKey: 'simrz.customizer-widths',
+  left: { strip: leftStrip, isCollapsed: () => workspace.hasAttribute('data-left-collapsed'), setCollapsed: setLeftCollapsed },
+  right: { strip: rightStrip, isCollapsed: () => controls.hidden, setCollapsed: setRightCollapsed },
+});
+desktop.addEventListener('change', () => {
+  if (!desktop.matches) {
+    setLeftCollapsed(false);
+    setRightCollapsed(false);
+  }
+});
+document.getElementById('theme-reset-widths').addEventListener('click', () => panels.reset());
+document.getElementById('show-theme-controls').addEventListener('click', () => {
+  setRightCollapsed(false);
+  document.getElementById('theme-title').focus();
+});
+document.getElementById('customizer-navigation').addEventListener('click', event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (!link) return;
+  if (link.hash.startsWith('#theme-')) setRightCollapsed(false);
+  document.querySelector('#customizer-navigation [aria-current]')?.removeAttribute('aria-current');
+  link.setAttribute('aria-current', 'location');
+});
+
+const budgetTrack = document.querySelector('.budget-track');
+const budgetLabel = document.getElementById('theme-budget-label');
+
 function kirimPratinjau() {
   preview.contentWindow?.postMessage({ type: 'simrz-theme-preview', theme: validTheme(state) }, location.origin);
 }
@@ -96,15 +162,25 @@ function kirimPratinjau() {
 preview.addEventListener('load', kirimPratinjau);
 
 function render() {
-  const light = makeTheme(state.hex, state.harmony, false);
-  const dark = makeTheme(state.hex, state.harmony, true);
+  const light = makeTheme(state.hex, state.harmony, false, state.ratio);
+  const dark = makeTheme(state.hex, state.harmony, true, state.ratio);
   themeStyle.textContent = themeCss(light.tokens, dark.tokens);
   document.documentElement.classList.toggle('dark', state.dark);
   presetPicker.value = state.preset;
   picker.value = state.hex;
   familyPicker.value = state.family;
   darkSwitch.checked = state.dark;
-  document.querySelector(`input[name=harmony][value=${state.harmony}]`).checked = true;
+  for (const key of ['harmony', 'layout', 'ratio']) {
+    document.querySelector(`input[name=${key}][value="${state[key]}"]`).checked = true;
+  }
+  const [canvas, support, accent] = state.ratio.split('-').map(Number);
+  budgetTrack.style.gridTemplateColumns = `${canvas}fr ${accent ? support : 0}fr ${accent ?? support}fr`;
+  budgetLabel.textContent = accent
+    ? `${canvas}% Netral · ${support}% Permukaan · ${accent}% Aksen`
+    : `${canvas}% Netral · ${support}% Aksen`;
+  for (const swatch of document.querySelectorAll('.theme-swatch')) {
+    swatch.setAttribute('aria-pressed', String(swatch.dataset.family === state.family && paletteColor(600) === state.hex));
+  }
   (state.dark ? dark : light).ratios.forEach(([label, value], index) => {
     if (!ratios.children[index]) {
       const item = document.createElement('div');
@@ -124,7 +200,6 @@ function render() {
     // The customizer still works when browser storage is unavailable.
   }
   kirimPratinjau();
-  window.HSStaticMethods.autoInit(['overlay']);
 }
 
 presetPicker.addEventListener('change', () => {
@@ -161,13 +236,22 @@ shades.addEventListener('click', event => {
   render();
 });
 
-document.querySelectorAll('input[name=harmony]').forEach(input => {
-  input.addEventListener('change', () => {
-    if (!input.checked) return;
-    state.harmony = input.value;
-    render();
+for (const key of ['harmony', 'layout', 'ratio']) {
+  for (const input of document.querySelectorAll(`input[name=${key}]`)) {
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      state[key] = input.value;
+      render();
+    });
+  }
+}
+
+for (const swatch of document.querySelectorAll('.theme-swatch')) {
+  swatch.addEventListener('click', () => {
+    familyPicker.value = swatch.dataset.family;
+    familyPicker.dispatchEvent(new Event('change'));
   });
-});
+}
 
 darkSwitch.addEventListener('change', () => {
   state.dark = darkSwitch.checked;
@@ -177,6 +261,7 @@ darkSwitch.addEventListener('change', () => {
 document.getElementById('theme-apply').addEventListener('click', () => {
   const theme = validTheme(state);
   try {
+    localStorage.setItem(WORKSPACE_WIDTH_KEY, JSON.stringify(panels.widths()));
     localStorage.setItem(APPLIED_THEME_KEY, JSON.stringify(theme));
   } catch {
     applyStatus.textContent = 'Tema tidak dapat disimpan. Izinkan penyimpanan lokal di browser lalu coba lagi.';
@@ -185,5 +270,4 @@ document.getElementById('theme-apply').addEventListener('click', () => {
   window.location.assign(document.body.dataset.home);
 });
 
-window.HSStaticMethods = HSStaticMethods;
 render();

@@ -1,3 +1,4 @@
+{% from "partials/ikon_workspace.html" import ikon as theme_icon %}
 <!doctype html>
 <html lang="id">
 <head>
@@ -9,38 +10,64 @@
 </head>
 <body data-home="{{ beranda }}" class="min-h-dvh bg-background text-foreground antialiased">
   <a href="#preview" class="sr-only focus:not-sr-only">Lewati ke preview</a>
-  <header class="border-b border-border/40 bg-surface">
-    <div class="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
-      <div class="flex items-center gap-3">
-        <a href="{{ beranda }}" class="block shrink-0 rounded-sm" aria-label="Kembali ke SIMRZ">{% include "partials/logo_simrz.html" %}</a>
-        <div>
-          <h1 class="text-base font-semibold tracking-tight">Theme Customizer</h1>
-          <p class="text-xs text-muted-foreground">Live Preview</p>
-        </div>
-      </div>
-      <button type="button" class="button button-primary" data-hs-overlay="#theme-controls" aria-controls="theme-controls" aria-haspopup="dialog" aria-expanded="false">Sesuaikan tema</button>
-    </div>
-  </header>
-
-  <main id="preview" class="mx-auto max-w-[90rem] px-4 py-5 sm:px-8">
+  <div class="customizer-workspace">
+    <aside class="customizer-left" aria-label="Navigasi Theme Customizer">
+      <nav id="customizer-navigation" class="customizer-scroll space-y-1 p-3">
+        <a href="{{ beranda }}" class="customizer-brand" aria-label="Kembali ke SIMRZ">{% include "partials/logo_simrz.html" %}</a>
+        {% for href, icon, label in [
+          ('preview', 'grid', 'Pratinjau SIMRZ'),
+          ('theme-layout', 'settings', 'Layout dan kepadatan'),
+          ('theme-palette', 'palette', 'Palet dan harmoni'),
+          ('theme-ratio', 'chart', 'Proporsi warna')
+        ] %}
+        <a href="#{{ href }}" title="{{ label }}" aria-label="{{ label }}" class="customizer-nav-link"{% if href == "preview" %} aria-current="location"{% endif %}>
+          {{ theme_icon(icon) }}<span class="customizer-nav-label">{{ label }}</span>
+        </a>
+        {% endfor %}
+      </nav>
+      <button id="customizer-left-strip" type="button" class="customizer-strip" aria-label="Lipat navigasi" aria-controls="customizer-navigation" aria-expanded="true" aria-keyshortcuts="Control+B Meta+B"></button>
+    </aside>
+  <main id="preview" class="customizer-preview min-w-0">
+    <header class="customizer-top">
+      <h1 class="text-sm font-semibold">Theme Customizer</h1>
+      <button type="button" class="button button-primary" id="show-theme-controls" aria-controls="theme-controls">{{ theme_icon("settings") }} Sesuaikan tema</button>
+    </header>
+    <div class="customizer-preview-content">
     <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-      <h2 class="text-xl font-semibold">Antrean Pasien</h2>
+      <h2 class="text-base font-semibold">Pratinjau SIMRZ</h2>
       <p class="text-sm text-muted-foreground">Data contoh · pengaturan belum diterapkan</p>
     </div>
-    <iframe id="simrz-layout-preview" src="/theme-customizer/preview" title="Pratinjau layout Antrean Pasien"
-            sandbox="allow-scripts allow-same-origin"
-            class="h-[72dvh] min-h-120 w-full rounded-xl border border-border/50 bg-background"></iframe>
+    <div class="customizer-viewport">
+      <iframe id="simrz-layout-preview" src="/theme-customizer/preview" title="Pratinjau layout Antrean Pasien"
+              sandbox="allow-scripts allow-same-origin" class="customizer-frame"></iframe>
+    </div>
     <div class="budget-track mt-4 h-3 overflow-hidden rounded-full border border-border/50" aria-hidden="true"><span></span><span></span><span></span></div>
-    <p class="mt-2 text-xs text-muted-foreground">60% Netral · 30% Permukaan · 10% Aksen</p>
+    <p id="theme-budget-label" class="mt-2 text-xs text-muted-foreground">60% Netral · 30% Permukaan · 10% Aksen</p>
+    </div>
   </main>
 
-  <aside id="theme-controls" class="hs-overlay hs-overlay-open:translate-x-0 fixed inset-y-0 end-0 z-60 hidden w-full max-w-md translate-x-full border-s border-border bg-surface transition-transform duration-300 lg:[--overlay-backdrop:false] lg:[--body-scroll:true]" role="dialog" aria-modal="true" aria-labelledby="theme-title" tabindex="-1">
-    <div class="flex h-full flex-col">
-      <header class="flex items-center justify-between gap-4 border-b border-border/50 px-5 py-4">
-        <h2 id="theme-title" class="text-lg font-semibold">Sesuaikan tema</h2>
-        <button type="button" class="button" data-hs-overlay="#theme-controls" aria-label="Tutup pengaturan tema">×</button>
+  <aside class="customizer-right" aria-labelledby="theme-title">
+    <button id="customizer-right-strip" type="button" class="customizer-strip" aria-label="Lipat pengaturan tema" aria-controls="theme-controls" aria-expanded="true" aria-keyshortcuts="Control+Backslash Meta+Backslash">{% include "partials/ikon_strip_kanan.html" %}</button>
+    <div id="theme-controls" class="flex min-h-0 min-w-0 flex-col">
+      <header class="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 p-4">
+        <h2 id="theme-title" class="flex items-center gap-2 text-sm font-semibold" tabindex="-1">{{ theme_icon("settings") }} Theme Customizer</h2>
+        <button id="theme-reset-widths" type="button" class="button">Reset Lebar</button>
       </header>
-      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+      <div class="customizer-scroll flex-1 space-y-5 p-4">
+        <fieldset id="theme-layout">
+          <legend class="mb-2 text-sm font-medium"><span class="flex items-center gap-2">{{ theme_icon("grid") }} Layout dan kepadatan</span></legend>
+          <div class="grid grid-cols-2 gap-2">
+            {% for value, label, description in [
+              ('bento', 'Bento Grid', 'Modular asimetris'), ('standard', 'Standard Grid', 'Simetris'),
+              ('compact', 'Compact', 'Jarak rapat'), ('spacious', 'Spacious', 'Ruang lega')
+            ] %}
+            <label class="theme-option"><input type="radio" name="layout" value="{{ value }}">
+              <span>{{ label }}<small>{{ description }}</small></span>
+            </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <div id="theme-palette" class="space-y-3">
         <label class="grid gap-1.5 text-sm font-medium" for="theme-preset">Preset tema
           <select id="theme-preset" class="control">
             <option value="custom" disabled>Warna kustom</option>
@@ -56,10 +83,23 @@
           </select>
         </label>
         <fieldset>
-          <legend class="mb-2 text-sm font-medium">Harmoni warna</legend>
-          <div class="grid gap-2 text-sm">
-            <label class="flex items-center gap-2"><input type="radio" class="accent-primary" name="harmony" value="complementary" checked> Complementary</label>
-            <label class="flex items-center gap-2"><input type="radio" class="accent-primary" name="harmony" value="split"> Split-Complementary</label>
+          <legend class="mb-2 text-sm font-medium">Warna utama</legend>
+          <div class="flex flex-wrap gap-2">
+            {% for family, label, hex in [
+              ('blue', 'Biru', '#2563eb'), ('emerald', 'Emerald', '#059669'), ('violet', 'Violet', '#7c3aed'),
+              ('rose', 'Rose', '#e11d48'), ('orange', 'Oranye', '#ea580c')
+            ] %}
+            <button type="button" class="theme-swatch" data-family="{{ family }}" aria-label="{{ label }}" title="{{ label }}" style="--swatch:{{ hex }}"></button>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend class="mb-2 text-sm font-medium"><span class="flex items-center gap-2">{{ theme_icon("palette") }} Harmoni warna</span></legend>
+          <div class="grid gap-2">
+            {% for value, label in [('monochromatic', 'Monochromatic'), ('analogous', 'Analogous'),
+              ('complementary', 'Complementary'), ('split', 'Split-Complementary'), ('triadic', 'Triadic')] %}
+            <label class="theme-option"><input type="radio" name="harmony" value="{{ value }}"><span>{{ label }}</span></label>
+            {% endfor %}
           </div>
         </fieldset>
         <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
@@ -69,7 +109,7 @@
           <label class="grid gap-1.5 text-sm font-medium" for="theme-family">Palet Tailwind
             <select id="theme-family" class="control">
               <option value="">Warna kustom</option>
-              <option>blue</option><option>indigo</option><option>teal</option><option>rose</option><option>amber</option><option>emerald</option><option>violet</option>
+              <option>blue</option><option>indigo</option><option>teal</option><option>rose</option><option>amber</option><option>orange</option><option>emerald</option><option>violet</option>
             </select>
           </label>
         </div>
@@ -77,6 +117,18 @@
           <p id="shade-label" class="mb-2 text-sm font-medium">Tingkat warna 50–950</p>
           <div id="theme-shades" class="flex flex-wrap gap-1.5" role="group" aria-labelledby="shade-label"></div>
         </div>
+        </div>
+        <fieldset id="theme-ratio">
+          <legend class="mb-2 text-sm font-medium"><span class="flex items-center gap-2">{{ theme_icon("chart") }} Proporsi warna</span></legend>
+          <div class="grid grid-cols-2 gap-2">
+            {% for value, label in [('90-10', 'Minimalis'), ('80-20', 'Seimbang'),
+              ('70-20-10', 'Sidebar lembut'), ('60-30-10', 'Ekspresif')] %}
+            <label class="theme-option"><input type="radio" name="ratio" value="{{ value }}">
+              <span>{{ value }}<small>{{ label }}</small></span>
+            </label>
+            {% endfor %}
+          </div>
+        </fieldset>
         <label class="flex items-center gap-2 text-sm font-medium">
           <input id="theme-dark" type="checkbox" class="accent-primary" role="switch"> Dark mode
         </label>
@@ -88,6 +140,6 @@
       </footer>
     </div>
   </aside>
-
+  </div>
 </body>
 </html>
