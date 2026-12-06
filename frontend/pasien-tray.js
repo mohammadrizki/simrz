@@ -1,3 +1,5 @@
+import { pasangPencarianDemografi } from './demografi-pasien.js';
+
 for (const form of document.querySelectorAll('[data-identitas-pasien]')) {
   const dasar = form.elements.dasar_identitas;
   const surat = form.querySelector('[data-surat-pengantar]');
@@ -5,6 +7,7 @@ for (const form of document.querySelectorAll('[data-identitas-pasien]')) {
   const grupNik = form.querySelector('[data-nik-identitas]');
   const catatanSementara = form.querySelector('[data-identitas-sementara]');
   const sosial = form.querySelector('[data-sosial-pasien]');
+  pasangPencarianDemografi(sosial);
 
   function aturDasarIdentitas() {
     const melaluiSurat = dasar.value === 'surat_pengantar';
@@ -20,9 +23,18 @@ for (const form of document.querySelectorAll('[data-identitas-pasien]')) {
     surat.disabled = !melaluiSurat;
     form.elements.nik.required = melaluiNik;
     for (const isian of surat.querySelectorAll('input')) isian.required = melaluiSurat;
-    for (const isian of sosial.querySelectorAll('input')) isian.required = melaluiNik;
+    for (const isian of sosial.querySelectorAll('[data-demografi-input], select:not([hidden])')) isian.required = melaluiNik;
+    aturPekerjaanLainnya();
   }
 
+  function aturPekerjaanLainnya() {
+    const aktif = form.elements.pekerjaan.value === 'Lainnya';
+    sosial.querySelector('[data-pekerjaan-lainnya]').hidden = !aktif;
+    form.elements.pekerjaan_lainnya.disabled = !aktif;
+    form.elements.pekerjaan_lainnya.required = aktif;
+  }
+
+  form.elements.pekerjaan.addEventListener('change', aturPekerjaanLainnya);
   dasar.addEventListener('change', aturDasarIdentitas);
   form.addEventListener('reset', () => queueMicrotask(aturDasarIdentitas));
   aturDasarIdentitas();
@@ -169,7 +181,7 @@ if (formKunjungan) {
     if (menyimpan || !nomorRM.value) return;
 
     const data = new FormData(formKunjungan);
-    const konteks = ['no_rm', 'jenis', 'unit_layanan_id', 'penjamin_id', 'dokter_id'].map(nama => data.get(nama)).join('|');
+    const konteks = ['no_rm', 'jenis', 'unit_layanan_id', 'tempat_tidur_id', 'penjamin_id', 'dokter_id'].map(nama => data.get(nama)).join('|');
     if (!percobaan || percobaan.konteks !== konteks) {
       percobaan = { konteks, id: crypto.randomUUID?.() };
     }
@@ -231,7 +243,7 @@ if (panelPindah) {
   let menyimpan = false;
 
   document.addEventListener('click', async (event) => {
-    const tautan = event.target.closest('a[data-pindah-antrean], a[data-admisi-antrean], a[data-triase-antrean]');
+    const tautan = event.target.closest('a[data-pindah-antrean], a[data-admisi-antrean]');
     if (!tautan || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     if (menyimpan || pencarian?.readOnly) return;
@@ -244,7 +256,7 @@ if (panelPindah) {
     tampilkanPanel(panelPindah);
     judul.focus();
     try {
-      const respons = await fetch(tautan.dataset.triaseAntrean || tautan.dataset.pindahAntrean || tautan.href, { signal, redirect: 'error' });
+      const respons = await fetch(tautan.dataset.pindahAntrean || tautan.href, { signal, redirect: 'error' });
       if (!respons.ok) throw new Error('Formulir belum dapat dibuka. Periksa kembali posisi dan akses pasien.');
       const markup = await respons.text();
       if (!signal.aborted && !panelPindah.hidden) isi.innerHTML = markup;
@@ -270,8 +282,7 @@ if (panelPindah) {
     if (menyimpan) return;
     menyimpan = true;
     const form = event.target;
-    const triase = form.hasAttribute('data-form-triase');
-    const tindakan = triase ? 'Triase' : (form.hasAttribute('data-form-admisi') ? 'Admisi Rawat Inap' : 'Perpindahan');
+    const tindakan = form.hasAttribute('data-form-admisi') ? 'Admisi Rawat Inap' : 'Perpindahan';
     const simpan = form.querySelector('button[type="submit"]');
     simpan.disabled = true;
     galat.hidden = true;
@@ -290,10 +301,10 @@ if (panelPindah) {
       }
       const tujuan = new URLSearchParams({ posisi: 'rawat_inap', unit_id: hasil.unit_id });
       const lihat = document.createElement('a');
-      lihat.href = triase ? hasil.url : `/rawat-jalan?${tujuan}`;
-      lihat.textContent = triase ? 'Buka kunjungan' : 'Lihat di tujuan';
+      lihat.href = `/rawat-jalan?${tujuan}`;
+      lihat.textContent = 'Lihat di tujuan';
       lihat.className = 'underline';
-      statusAksi.replaceChildren(triase ? 'Triase tersimpan. ' : `${tindakan} ke ${hasil.unit} tersimpan. `, lihat);
+      statusAksi.replaceChildren(`${tindakan} ke ${hasil.unit} tersimpan. `, lihat);
       panelPindah.hidden = true;
       isi.replaceChildren();
       lihat.focus({ preventScroll: true });

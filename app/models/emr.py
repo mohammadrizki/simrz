@@ -63,6 +63,11 @@ class Kunjungan(Base):
             "status IN ('terdaftar', 'diperiksa', 'selesai', 'batal')",
             name="ck_kunjungan_status",
         ),
+        CheckConstraint(
+            "(jenis = 'rawat_jalan' AND kelas_encounter IN ('AMB', 'VR', 'HH')) OR "
+            "(jenis = 'igd' AND kelas_encounter = 'EMER') OR (jenis = 'rawat_inap' AND kelas_encounter = 'IMP')",
+            name="ck_kunjungan_kelas_encounter",
+        ),
         UniqueConstraint("id", "pasien_id", name="uq_kunjungan_id_pasien"),
         UniqueConstraint("no_kunjungan", name="uq_kunjungan_no_kunjungan"),
         ForeignKeyConstraint(
@@ -88,4 +93,12 @@ class Kunjungan(Base):
     status: Mapped[str] = mapped_column(String(20), default="terdaftar", index=True)
     emergensi: Mapped[bool] = mapped_column(server_default=false())
     masuk_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    kelas_encounter: Mapped[str | None] = mapped_column(String(4))
+
+    @property
+    def kode_encounter(self) -> str | None:
+        return self.kelas_encounter or {"rawat_jalan": "AMB", "igd": "EMER", "rawat_inap": "IMP"}.get(self.jenis)
+
+    dokter_melihat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    disposisi_igd: Mapped[str | None] = mapped_column(String(15))
     keluar_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

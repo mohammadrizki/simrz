@@ -66,7 +66,28 @@
 <fieldset data-sosial-pasien class="space-y-3">
   <legend class="text-sm font-semibold">Data sosial</legend>
   {% for nama, label, panjang in identitas_pasien.SOSIAL %}
-  {{ teks(nama, label, panjang) }}
+  {% set lama = nilai.get(nama, '') %}
+  {% set rincian = lama[9:] if nama == 'pekerjaan' and lama.startswith('Lainnya: ') else '' %}
+  {% set dipilih = 'Lainnya' if rincian else lama %}
+  <label class="grid min-w-0 gap-1 text-sm font-medium">
+    {{ label }}
+    <select name="{{ nama }}" data-demografi-search="{{ label }}" class="w-full min-w-0 rounded-lg border border-slate-300 p-2">
+      <option value="">Pilih {{ label|lower }}</option>
+      {% if dipilih and dipilih not in identitas_pasien.PILIHAN_SOSIAL[nama] %}
+      <option value="{{ dipilih }}" selected>{{ dipilih }} (data sebelumnya)</option>
+      {% endif %}
+      {% for opsi in identitas_pasien.PILIHAN_SOSIAL[nama] %}
+      <option value="{{ opsi }}"{% if dipilih == opsi %} selected{% endif %}>{{ opsi }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% if nama == 'pekerjaan' %}
+  <div data-pekerjaan-lainnya{% if dipilih != 'Lainnya' %} hidden{% endif %}>
+    <label class="grid gap-1 text-sm font-medium">Sebutkan pekerjaan
+      <input name="pekerjaan_lainnya" value="{{ rincian }}" maxlength="91" class="w-full rounded-lg border border-slate-300 p-2">
+    </label>
+  </div>
+  {% endif %}
   {% endfor %}
 </fieldset>
 

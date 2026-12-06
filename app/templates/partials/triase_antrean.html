@@ -1,6 +1,7 @@
+{% from "partials/lencana_triase.html" import lencana_triase %}
 <p class="font-semibold">{{ pasien.nama_lengkap }} · No. RM {{ pasien.no_rm }}</p>
 <p>IGD{% if kunjungan_triase.poli %} · {{ kunjungan_triase.poli }}{% endif %}</p>
 {% if triase_terakhir %}
-<p>Prioritas saat ini <strong>{{ triase_terakhir.prioritas|capitalize }}</strong></p>
+<p>Prioritas saat ini {{ lencana_triase(triase_terakhir.prioritas, triase_terakhir.prioritas|capitalize) }}</p>
 {% endif %}
 {% include "partials/form_triase.html" %}

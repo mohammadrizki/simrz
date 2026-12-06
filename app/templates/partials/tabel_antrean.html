@@ -1,3 +1,5 @@
+{% from "partials/jejak_waktu_igd.html" import jejak_waktu_igd_view %}
+{% from "partials/lencana_triase.html" import lencana_triase %}
 {% from "partials/aksi_kunjungan.html" import formulir, lencana_emergensi with context %}
 {% from "partials/waktu.html" import waktu_kunjungan %}
 
@@ -25,7 +27,7 @@
 </ol>
 {% endmacro %}
 
-{% macro url_antrean(path, tahap, kategori_triase=none) -%}
+{% macro url_antrean(path, tahap, kategori_triase=none, status_igd=operasional_igd) -%}
   {%- set parameter = {} -%}
   {%- if lokasi_id is not none -%}{%- set parameter = dict(parameter, lokasi_id=lokasi_id) -%}{%- endif -%}
   {%- if tahap -%}{%- set parameter = dict(parameter, tahap=tahap) -%}{%- endif -%}
@@ -33,6 +35,7 @@
   {%- if unit_id is not none -%}{%- set parameter = dict(parameter, unit_id=unit_id) -%}{%- endif -%}
   {%- if pekerjaan -%}{%- set parameter = dict(parameter, pekerjaan=pekerjaan) -%}{%- endif -%}
   {%- if kategori_triase -%}{%- set parameter = dict(parameter, triase=kategori_triase) -%}{%- endif -%}
+  {%- if status_igd -%}{%- set parameter = dict(parameter, operasional_igd=status_igd) -%}{%- endif -%}
   {{- path -}}{% if parameter %}?{{ parameter|urlencode }}{% endif %}
 {%- endmacro %}
 
@@ -40,6 +43,18 @@
   hx-get="{{ url_antrean('/rawat-jalan/tabel', tahap, triase) }}"
   hx-trigger="antrean:refresh" hx-sync="this:replace" hx-swap="outerHTML">
   {% if posisi == 'igd' %}
+  <nav aria-label="Filter operasional IGD" class="flex flex-wrap items-center gap-2 border-b border-ui-line px-3 py-2 text-sm">
+    {% for key, label in [('belum_triase', 'Belum ditriase'), ('menunggu_dokter', 'Menunggu dokter'), ('mendekati_target', 'Mendekati target dokter'), ('lewat_target', 'Lewat target dokter')] %}
+    <a href="{{ url_antrean('/rawat-jalan', tahap, triase, key) }}"{% if operasional_igd == key %} aria-current="page"{% endif %}
+       class="rounded-lg px-3 py-2 font-medium {{ 'bg-ui-selection text-ui-on-selection' if operasional_igd == key else 'text-ui-text hover:bg-ui-toolbar' }}">
+      {% set warna_hitungan = {'mendekati_target': 'text-amber-800 dark:text-amber-300', 'lewat_target': 'text-red-800 dark:text-red-300'} %}
+      {{ label }} · <span data-ringkasan-igd="{{ key }}" class="font-semibold tabular-nums {{ warna_hitungan.get(key, '') if ringkasan_igd[key] and operasional_igd != key else '' }}">{{ ringkasan_igd[key] }}</span>
+    </a>
+    {% endfor %}
+    {% if operasional_igd %}
+    <a href="{{ url_antrean('/rawat-jalan', tahap, triase, none) }}" class="px-3 py-2 text-ui-on-selection underline">Hapus filter operasional</a>
+    {% endif %}
+  </nav>
   <nav aria-label="Filter triase IGD" class="flex flex-wrap gap-2 border-b border-ui-line px-3 py-2 text-sm">
     <a href="{{ url_antrean('/rawat-jalan', tahap) }}"{% if not triase %} aria-current="page"{% endif %}
        class="rounded-lg px-3 py-2 font-medium {{ 'bg-ui-selection text-ui-on-selection' if not triase else 'text-ui-text hover:bg-ui-toolbar' }}">
@@ -48,7 +63,7 @@
     {% for nilai, label in label_triase_antrean.items() %}
     <a href="{{ url_antrean('/rawat-jalan', tahap, nilai) }}"{% if triase == nilai %} aria-current="page"{% endif %}
        class="rounded-lg px-3 py-2 font-medium {{ 'bg-ui-selection text-ui-on-selection' if triase == nilai else 'text-ui-text hover:bg-ui-toolbar' }}">
-      {{ label }} · {{ jumlah_triase[nilai] }}
+      {{ lencana_triase(nilai, label ~ " · " ~ jumlah_triase[nilai]) if nilai != "belum" else label ~ " · " ~ jumlah_triase[nilai] }}
     </a>
     {% endfor %}
   </nav>
@@ -98,7 +113,7 @@
             <span class="block whitespace-nowrap text-xs font-normal text-ui-muted">{{ pasien.no_rm }}</span>
             {{ lencana_emergensi(baris) }}
             {% if kunjungan.jenis == 'igd' and baris.prioritas %}
-            <span class="block text-xs font-medium {{ {'merah':'text-red-800','kuning':'text-amber-800','hijau':'text-green-800'}[baris.prioritas] }}">Triase {{ baris.prioritas }}</span>
+            <div class="mt-1">{{ lencana_triase(baris.prioritas, "Triase " ~ baris.prioritas ~ (" · " ~ baris.level_triase if baris.level_triase else "")) }}{% if baris.arah_iitt %}<span class="block text-xs text-ui-muted">{{ baris.arah_iitt }}</span>{% endif %}</div>
             {% endif %}
           </th>
           <td>
@@ -117,6 +132,14 @@
             <span class="block font-semibold tabular-nums">{{ baris.durasi_tahap }}<span class="block text-xs font-normal text-ui-muted">{{ 'di posisi ini' if kunjungan.jenis == 'rawat_inap' else 'di tahap ini' }}</span></span>
             {% endif %}
             <span class="mt-1 block text-xs text-ui-muted">{{ 'Total' if baris.aktif else 'Durasi kunjungan' }} {{ baris.durasi_total }}</span>
+            {% if baris.sisa_triase is not none and baris.sisa_triase is defined %}
+            <span class="mt-1 block text-xs font-semibold {{ 'text-red-800 dark:text-red-300' if baris.lewat_target_igd else ('text-amber-800 dark:text-amber-300' if baris.mendekati_target_igd else 'text-ui-muted') }}">
+              {% if baris.lewat_target_igd %}Lewat target IGD {{ -baris.sisa_triase if baris.sisa_triase < 0 else '<1' }} mnt{% elif baris.sisa_triase == 0 %}Batas waktu IGD{% elif baris.mendekati_target_igd %}Mendekati target IGD · sisa {{ baris.sisa_triase }} mnt{% else %}Sisa target IGD {{ baris.sisa_triase }} mnt{% endif %}
+            </span>
+            {% endif %}
+            {% if baris.waktu_dokter_igd %}
+            <span class="mt-1 block text-xs text-ui-muted">Dokter pertama {{ baris.waktu_dokter_igd }}</span>
+            {% endif %}
             {% if baris.lewat_target %}
             <span class="mt-1 block text-xs font-semibold text-amber-800">Lewat target {{ baris.lewat_target }}</span>
             {% endif %}
@@ -134,11 +157,14 @@
                 {% if baris.prioritas and not baris.diperiksa %}
                   {{ formulir(kunjungan, 'mulai-periksa', 'Mulai pemeriksaan', false, inline=true) }}
                 {% elif baris.diperiksa %}
+                  {% if boleh_catat_dokter_igd and baris.prioritas and baris.prioritas != 'hitam' and not kunjungan.dokter_melihat_at %}
+                    {{ formulir(kunjungan, 'dokter-melihat', 'Catat dokter pertama', false, inline=true) }}
+                  {% endif %}
                   {% if baris.ada_cppt %}{{ formulir(kunjungan, 'selesai', 'Selesaikan kunjungan', false, inline=true) }}{% endif %}
                   <a href="{{ alamat }}#cppt" class="font-semibold text-ui-on-selection hover:underline">{{ 'Buka CPPT' if baris.ada_cppt else 'Catat CPPT' }}</a>
                 {% endif %}
                 <a href="{{ alamat }}#triase" data-triase-antrean="/rawat-jalan/{{ kunjungan.id }}/triase"
-                   aria-controls="panel-pindah-antrean" class="font-semibold text-ui-on-selection hover:underline">{{ 'Nilai ulang triase' if baris.prioritas else 'Catat triase' }}</a>
+                   aria-controls="antrean-triase-{{ kunjungan.id }}" aria-expanded="false" class="font-semibold text-ui-on-selection hover:underline">{{ 'Nilai ulang triase' if baris.prioritas else 'Catat triase' }}</a>
               {% elif boleh_periksa and baris.aktif and kunjungan.jenis == 'rawat_inap' %}
                 <a href="/pasien/{{ pasien.id }}?kunjungan_id={{ kunjungan.id }}#cppt"
                    class="block font-semibold text-ui-on-selection hover:underline">{{ 'Buka CPPT' if baris.ada_cppt else 'Catat CPPT' }}</a>
@@ -167,15 +193,57 @@
             </div>
           </td>
         </tr>
+        {% if boleh_periksa and baris.aktif and kunjungan.jenis == 'igd' %}
+        <tr id="antrean-triase-{{ kunjungan.id }}" class="conveyor-detail bg-ui-toolbar" data-bento-triase hidden>
+          <td colspan="7" data-conveyor-span>
+            <section class="min-w-0 space-y-3 rounded-xl border border-ui-line bg-ui-content p-3 sm:p-4"
+                     aria-labelledby="judul-antrean-triase-{{ kunjungan.id }}">
+              <header class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="judul-antrean-triase-{{ kunjungan.id }}" class="text-sm font-semibold" tabindex="-1">{{ 'Nilai ulang triase' if baris.prioritas else 'Catat triase' }}</h2>
+                <button type="button" data-tutup-bento-triase class="text-sm font-medium underline">Tutup</button>
+              </header>
+              <div data-isi-bento-triase class="min-w-0 space-y-2"></div>
+              <p data-galat-bento-triase role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
+            </section>
+          </td>
+        </tr>
+        {% endif %}
         <tr id="antrean-detail-{{ kunjungan.id }}" class="conveyor-detail bg-ui-toolbar" hidden>
           <td colspan="7" data-conveyor-span>
             <div class="conveyor-detail-body">
               <dl class="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-                <div><dt class="text-xs text-ui-muted">Registrasi</dt><dd>{{ waktu_kunjungan(kunjungan.masuk_at) }}</dd></div>
+                {% if not baris.jejak_waktu_igd %}<div><dt class="text-xs text-ui-muted">Registrasi</dt><dd>{{ waktu_kunjungan(kunjungan.masuk_at) }}</dd></div>{% endif %}
                 <div><dt class="text-xs text-ui-muted">Lokasi layanan</dt><dd>{{ baris.lokasi.nama }}</dd></div>
                 <div><dt class="text-xs text-ui-muted">DPJP</dt><dd>{{ baris.dpjp or 'Belum ditentukan' }}</dd></div>
                 <div><dt class="text-xs text-ui-muted">Penjamin</dt><dd>{{ kunjungan.penjamin or 'Belum tercatat' }}</dd></div>
               </dl>
+              {% if baris.jejak_waktu_igd %}
+              <section class="mt-3 border-t border-ui-line pt-3" aria-labelledby="judul-waktu-igd-{{ kunjungan.id }}">
+                <h3 id="judul-waktu-igd-{{ kunjungan.id }}" class="text-sm font-semibold">Waktu respons IGD</h3>
+                {{ jejak_waktu_igd_view(baris.jejak_waktu_igd) }}
+              </section>
+              {% endif %}
+              {% if baris.ringkasan_triase_klinis %}
+              {% set triase_klinis = baris.ringkasan_triase_klinis %}
+              <section class="mt-3 border-t border-ui-line pt-3 text-sm" aria-labelledby="judul-triase-terakhir-{{ kunjungan.id }}">
+                <h3 id="judul-triase-terakhir-{{ kunjungan.id }}" class="font-semibold">Triase terakhir</h3>
+                <p class="text-ui-muted">{{ waktu_kunjungan(triase_klinis.waktu) }}</p>
+                {% if triase_klinis.keluhan or triase_klinis.kode_gejala %}
+                <p class="mt-2 break-words"><strong>Keluhan utama</strong> {{ triase_klinis.keluhan or '' }}{% if triase_klinis.kode_gejala %} · ICD-10 {{ triase_klinis.kode_gejala }}{% endif %}</p>
+                {% endif %}
+                {% if triase_klinis.ukuran %}
+                <dl class="mt-2 flex flex-wrap gap-x-4 gap-y-1" aria-label="Tanda vital triase terakhir">
+                  {% for label, nilai, satuan in triase_klinis.ukuran %}
+                  <div class="flex gap-1"><dt class="text-ui-muted">{{ label }}</dt><dd class="font-medium">{{ nilai }}{% if satuan %} {{ satuan }}{% endif %}</dd></div>
+                  {% endfor %}
+                </dl>
+                {% endif %}
+                {% if triase_klinis.peringatan %}
+                <p class="mt-2 break-words font-medium text-red-800 dark:text-red-300">Peringatan triase · {{ triase_klinis.peringatan|join(', ') }}</p>
+                {% endif %}
+                <a href="{{ alamat }}#triase" class="mt-2 inline-block font-medium text-ui-on-selection underline">Lihat riwayat triase</a>
+              </section>
+              {% endif %}
               <div class="conveyor-mobile-details mt-3 space-y-2">
                 {% if baris.aktif %}
               {% if baris.rawat_jalan %}{{ progres(baris.diperiksa) }}{% elif kunjungan.jenis == 'igd' %}{{ progres_igd(baris.prioritas, baris.diperiksa) }}{% endif %}
@@ -208,7 +276,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" data-conveyor-span class="text-ui-muted">{{ 'Tidak ada pasien IGD pada filter triase ini.' if triase else ('Tidak ada kunjungan pada tahap ini.' if tahap else ('Tidak ada pasien pada posisi ini.' if posisi or unit_id else ('Tidak ada pasien dengan pekerjaan aktif ini.' if pekerjaan else 'Tidak ada pasien yang sedang dipantau.'))) }}</td></tr>
+        <tr><td colspan="7" data-conveyor-span class="text-ui-muted">{{ 'Tidak ada pasien IGD yang cocok dengan filter operasional ini.' if operasional_igd else 'Tidak ada pasien IGD pada filter triase ini.' if triase else ('Tidak ada kunjungan pada tahap ini.' if tahap else ('Tidak ada pasien pada posisi ini.' if posisi or unit_id else ('Tidak ada pasien dengan pekerjaan aktif ini.' if pekerjaan else 'Tidak ada pasien yang sedang dipantau.'))) }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

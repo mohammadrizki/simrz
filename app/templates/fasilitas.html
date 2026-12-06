@@ -21,6 +21,43 @@
     </label>
     <button class="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white">Simpan nama</button>
   </form>
+  <section id="sop-triase" class="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+    <h2 class="font-semibold">SOP triase IGD</h2>
+    <p class="text-sm text-ui-muted">Panduan IITT tersedia sebagai bagian opsional pada triase 3 warna. Ambang SpO₂ dan GCS di bawah hanya digunakan sebagai pengingat SOP setempat pada mode 5 warna. Target waktu adalah pengaturan operasional fasilitas.</p>
+    {% set sop = organisasi.sop_triase or {} %}
+    <form action="/fasilitas/triase" method="post" class="flex flex-wrap items-end gap-3 text-sm">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <label class="grid gap-1">Skala rumah sakit
+        <select name="skala" class="rounded-lg border border-ui-line p-2">
+          {% for skala in (3, 5) %}<option value="{{ skala }}" {% if organisasi.skala_triase == skala %}selected{% endif %}>{{ "3 warna" if skala == 3 else "5 tingkat · ESI / ATS" }}</option>{% endfor %}
+        </select>
+      </label>
+      {% for nama, label, opsi in [
+        ('protokol', 'Protokol 5 tingkat', [('esi', 'ESI'), ('ats', 'ATS')]),
+        ('esi_zona_2', 'Zona ESI 2', [('merah', 'Merah'), ('kuning', 'Kuning')]),
+        ('ats_zona_2', 'Zona ATS 2', [('oranye', 'Oranye'), ('merah', 'Merah')]),
+        ('ats_zona_5', 'Zona ATS 5', [('hijau', 'Hijau'), ('putih', 'Putih')])
+      ] %}
+      <label class="grid gap-1">{{ label }}
+        <select name="{{ nama }}" class="rounded-lg border border-ui-line p-2">
+          {% for kode, teks in opsi %}<option value="{{ kode }}"{% if sop.get(nama) == kode %} selected{% endif %}>{{ teks }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endfor %}
+      {% for nama, label, min, max in [('spo2_bawah','Saran merah jika SpO₂ di bawah (%)',1,100),('gcs_bawah','Saran merah jika GCS di bawah',4,15)] %}
+      <label class="grid gap-1">{{ label }}
+        <input type="number" name="{{ nama }}" min="{{ min }}" max="{{ max }}" value="{{ sop[nama] if sop.get(nama) is not none else '' }}" class="w-28 rounded-lg border border-ui-line p-2">
+      </label>
+      {% endfor %}
+      {% for warna in ('merah','oranye','kuning','hijau','biru') %}
+      {% set sla = sop.get('sla', {}).get(warna) %}
+      <label class="grid gap-1">Target {{ warna }} (menit)
+        <input type="number" name="sla_{{ warna }}" min="0" max="1440" value="{{ sla if sla is not none else '' }}" class="w-28 rounded-lg border border-ui-line p-2">
+      </label>
+      {% endfor %}
+      <button class="rounded-lg bg-ui-action px-3 py-2 text-ui-on-action">Simpan SOP triase</button>
+    </form>
+  </section>
   <section id="profil" class="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
     <h2 class="font-semibold">Profil fasilitas</h2>
     <p class="text-sm text-slate-600">Profil menentukan layanan tambahan bawaan. Rawat jalan dan rekam klinis tersedia pada semua profil.</p>

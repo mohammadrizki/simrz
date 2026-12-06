@@ -13,10 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import require_user, verify_csrf
 from app.database import get_db
 from app.models import AdmisiRawatInap, AmendemenHasilPenunjang, CatatanSOAP, Diagnosis, KatalogICD, Kunjungan, Lokasi, MutasiStokObat, Pasien, PenempatanDokter, PermintaanPenunjang, Resep, ReturObat, Role, TandaVital, TautanIdentitas, TelaahResep, TinjauanDuplikat, Triase, UnitLayanan, User
+from app.models.auth import PERAN_DOKTER
 from app.routers import farmasi, penunjang, rawat_inap, rawat_jalan
 from app.services import cakupan_petugas as cakupan
 from app.services.profil_fasilitas import layanan_lokasi
-from app.services import identitas_pasien, konsolidasi_pasien, pemeriksaan, wilayah
+from app.services import identitas_pasien, konsolidasi_pasien, pemeriksaan, triase as layanan_triase, wilayah
 from app.services.fasilitas import dokter_aktif_per_unit
 from app.services.kunjungan import admisi_tercatat, cppt_pertama, kronologi, mulai_periksa_tercatat, triase_pertama
 from app.services.workflow import log
@@ -174,6 +175,7 @@ async def tampilkan_pasien(
             select(Resep, User.nama_lengkap, catatan_telaah, jumlah_retur).join(User, User.id == Resep.penulis_id)
             .where(Resep.kunjungan_id == kunjungan_id).order_by(Resep.id.desc())
         )).all()
+    warna_triase, sop_triase = await layanan_triase.konfigurasi(db) if kunjungan_igd else ((), {})
     riwayat_triase = []
     if kunjungan_igd and boleh_baca:
         riwayat_triase = (await db.execute(
@@ -198,6 +200,13 @@ async def tampilkan_pasien(
               kunjungan_id if terpilih else pasien_id, pasien_id, ip)
     await db.commit()
 
+    awal_triase = riwayat_triase[-1].Triase if riwayat_triase else None
+    jejak_waktu_igd = layanan_triase.jejak_waktu(
+        terpilih.Kunjungan,
+        awal_triase.mulai_at if awal_triase else None,
+        awal_triase.dicatat_at if awal_triase else None,
+        riwayat_triase[0].Triase.prioritas if riwayat_triase else None,
+    ) if kunjungan_igd and boleh_baca else None
     return templates.TemplateResponse(request=request, name="pasien.html", headers={"Cache-Control": "no-store"}, context={
         "active_menu": "poli",
         "pasien": pasien,
@@ -209,7 +218,11 @@ async def tampilkan_pasien(
         "terpilih": terpilih,
         "catatan": catatan,
         "perjalanan": perjalanan,
-        "riwayat_triase": riwayat_triase,
+        "riwayat_triase": riwayat_triase, "jejak_waktu_igd": jejak_waktu_igd, "warna_triase": warna_triase, "sop_triase": sop_triase,
+        "iitt": layanan_triase if warna_triase == layanan_triase.WARNA_IITT else None,
+        "petugas_triase": user, "layanan_triase": layanan_triase, "alur_iitt": layanan_triase.ALUR_IITT, "temuan_iitt": layanan_triase.TEMUAN_IITT,
+        "disposisi_igd": layanan_triase.DISPOSISI,
+        "boleh_catat_dokter_igd": user.role in PERAN_DOKTER,
         "permintaan_penunjang": permintaan_penunjang,
         "amendemen_penunjang": amendemen_penunjang,
         "daftar_resep": daftar_resep,
@@ -725,6 +738,10 @@ async def simpan_diagnosis(
     status = await kunci_kunjungan_untuk_catatan(
         db, user, pasien_id, kunjungan_id, koreksi=koreksi_id is not None, igd_perlu_pemeriksaan=True,
     )
+    if versi_icd != "10" and await db.scalar(
+        select(Kunjungan.jenis).where(Kunjungan.id == kunjungan_id)
+    ) == "igd":
+        raise HTTPException(422, "Gunakan ICD-10 untuk diagnosis IGD.")
     catatan = Diagnosis(kunjungan_id=kunjungan_id, dicatat_oleh_id=user.id, versi_icd=versi_icd,
                        kode_icd=kode_icd.upper(), keterangan=keterangan.strip(), utama=utama)
     await siapkan_koreksi(db, catatan, koreksi_id, alasan_koreksi)

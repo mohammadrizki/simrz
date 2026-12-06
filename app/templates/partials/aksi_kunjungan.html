@@ -17,6 +17,14 @@
   <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
   {% if penanda_emergensi is not none %}<input type="hidden" name="aktif" value="{{ 'true' if penanda_emergensi else 'false' }}">{% endif %}
   {% if kembali_ke_pasien and aksi != 'mulai-periksa' %}<input type="hidden" name="kembali" value="pasien">{% endif %}
+  {% if aksi == 'selesai' and kunjungan.jenis == 'igd' %}
+  <label class="grid gap-1 text-sm">Disposisi IGD
+    <select name="disposisi" required class="rounded-lg border border-ui-control-line p-2">
+      <option value="">Pilih disposisi</option><option value="pulang">Pulang</option><option value="rujuk">Dirujuk</option>
+      <option value="doa">Meninggal saat tiba (DOA)</option><option value="meninggal">Meninggal di IGD</option>
+    </select>
+  </label>
+  {% endif %}
   <button class="{{ 'text-red-700' if aksi == 'batal' else 'text-teal-800' }}{{ ' rounded-lg border border-slate-300 px-3 py-2 font-semibold hover:bg-slate-50' if kembali_ke_pasien else '' }}">{{ label }}</button>
 </form>
 {% endmacro %}

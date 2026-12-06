@@ -4,6 +4,7 @@ from datetime import date
 from starlette.datastructures import FormData
 
 from app.models.emr import Pasien
+from app.services.demografi_dukcapil import PILIHAN as PILIHAN_SOSIAL
 
 # Keys and limits are shared by validation and both registration screens.
 SOSIAL = (
@@ -40,6 +41,10 @@ def baca_form(form: FormData) -> dict[str, str]:
     for nama in _FORM_FIELDS:
         nilai = form.get(nama, "")
         hasil[nama] = nilai.strip() if isinstance(nilai, str) else ""
+    if hasil["pekerjaan"] == "Lainnya":
+        rincian = form.get("pekerjaan_lainnya", "")
+        if isinstance(rincian, str) and rincian.strip():
+            hasil["pekerjaan"] = f"Lainnya: {rincian.strip()}"
     hasil["dasar_identitas"] = hasil["dasar_identitas"] or "nik"
     return hasil
 
@@ -71,6 +76,9 @@ def validasi(form: dict[str, str], *, boleh_sementara: bool = True) -> dict:
         raise ValueError("Isi instansi penerbit dan nomor surat pengantar.")
     if dasar == "nik" and any(not form[nama] for nama, _, _ in SOSIAL):
         raise ValueError("Isi agama, pekerjaan, pendidikan, dan status perkawinan.")
+
+    if form["pekerjaan"] == "Lainnya":
+        raise ValueError("Sebutkan pekerjaan lainnya.")
 
     jenis_kelamin = form["jenis_kelamin"]
     if jenis_kelamin and jenis_kelamin not in JENIS_KELAMIN:

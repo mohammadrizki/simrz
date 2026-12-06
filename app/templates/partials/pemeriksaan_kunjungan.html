@@ -61,7 +61,8 @@
       <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
       <label class="grid gap-1 text-sm">Versi
         <select name="versi_icd" class="rounded-lg border border-slate-300 p-2">
-          <option value="10">ICD-10</option><option value="11"{% if edit_diagnosis and edit_diagnosis.versi_icd == '11' %} selected{% endif %}>ICD-11</option>
+          <option value="10">ICD-10</option>
+          {% if kunjungan.jenis != 'igd' %}<option value="11"{% if edit_diagnosis and edit_diagnosis.versi_icd == '11' %} selected{% endif %}>ICD-11</option>{% endif %}
         </select>
       </label>
       <label class="grid gap-1 text-sm">Kode

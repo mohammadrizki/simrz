@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -7,6 +7,7 @@ from app.database import Base
 class Organisasi(Base):
     __tablename__ = "organisasi"
     __table_args__ = (
+        CheckConstraint("skala_triase IN (3, 5)", name="ck_organisasi_skala_triase"),
         CheckConstraint("id = 1", name="ck_organisasi_tunggal"),
         CheckConstraint("profil IN ('umum', 'praktik_mandiri', 'klinik')", name="ck_organisasi_profil"),
     )
@@ -14,6 +15,9 @@ class Organisasi(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     nama: Mapped[str] = mapped_column(String(100))
     profil: Mapped[str] = mapped_column(String(20), server_default="umum")
+
+    skala_triase: Mapped[int] = mapped_column(server_default="3")
+    sop_triase: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class Lokasi(Base):

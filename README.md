@@ -68,6 +68,8 @@ uv run python -m app.cli impor-pemeriksaan --jenis laboratorium katalog-lab.csv
 uv run python -m app.cli impor-pemeriksaan --jenis radiologi katalog-radiologi.csv
 ```
 
+Pencarian kandidat kode di Catat Triase memakai katalog ICD-10 lokal. Referensi impor untuk SATUSEHAT adalah edisi 2010. [Unduhan ICD-10 WHO](https://icdcdn.who.int/icd10/index.html) · [Terminologi SATUSEHAT](https://satusehat.kemkes.go.id/platform/docs/id/terminology/icd/icd-10/)
+
 To import active SATUSEHAT KFA medicines (product codes 92 and 93), set
 `SATUSEHAT_CLIENT_ID` and `SATUSEHAT_CLIENT_SECRET` in your local `.env`.
 Run `uv run python -m app.cli impor-kfa-obat --dry-run`, then repeat without
@@ -133,9 +135,17 @@ The v5 workspace uses three panels and resizable medial strips on desktop. Click
 - Run `npm ci` and `npm run build` to build SIMRZ and the customizer. Use `npm run build:theme` or `npm run dev:theme` to build or watch only the customizer. Run `npm run test:theme` for the color calculation and preference tests. If a Vite watcher is already active, run `npm run build:theme -- --bypass-lock` to build the separate customizer assets.
 
 
+## Encounter classes
+
+The patient queue registers Rawat Jalan (AMB), Rawat Darurat (EMER), Rawat Inap (IMP), Virtual (VR), and Kunjungan Rumah (HH). IMP uses the existing admission workflow with bed selection. VR and HH retain distinct HL7 classes and use an outpatient unit as the responsible service team. SIMRZ stores the classes locally. [SATUSEHAT Encounter](https://satusehat.kemkes.go.id/platform/docs/id/fhir/resources/encounter/) · [HL7 ActEncounterCode](https://terminology.hl7.org/7.1.0/en/ValueSet-v3-ActEncounterCode.html)
+
 ## Roadmap
 
-Planned work includes LIS/RIS integration, ward-based teaching assignments, and additional facility profiles. The IGD menu opens the central patient queue filtered to emergency visits. Staff can filter by triage and register new emergency visits from the same workspace. [Facility profiles, mLITE mapping, and development roadmap](docs/DESIGN.md)
+Planned work includes LIS/RIS integration, ward-based teaching assignments, and additional facility profiles. The IGD menu opens the central patient queue filtered to emergency visits. Staff can filter by triage, register unidentified emergency patients without a payer, and track disposition from the same workspace. Administrators choose routine three-color triage or a local five-color SOP in Master Fasilitas. An optional section in the routine form links the WHO age-specific guides and can record the clinician’s review. [WHO IITT](https://www.who.int/tools/triage) [Facility profiles, mLITE mapping, and development roadmap](docs/DESIGN.md)
+
+## Patient demographics
+
+Registration and identity updates offer agama, pekerjaan, pendidikan, and status perkawinan choices based on the F-1.01 family biodata form. Existing text values remain selectable when editing an older record. [Permendagri No. 6 Tahun 2026, lampiran F-1.01](https://bakudapa.malutprov.go.id/formulir/2026/Permendagri-6-2026.pdf#page=16)
 
 ## Indonesian address data
 

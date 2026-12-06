@@ -7,8 +7,25 @@
 {% block content %}
 <div class="antrean-workspace space-y-4">
   <h1 class="text-xl font-semibold text-ui-text">Antrean Pasien{% if posisi == "igd" %} · IGD{% endif %}</h1>
+  {% if posisi == "igd" and boleh_igd_cepat and unit_igd_cepat %}
+  <form method="post" action="/rawat-jalan/igd-cepat" class="flex flex-wrap items-end gap-2 text-sm">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="id_permintaan" value="{{ id_igd_cepat }}">
+    {% if unit_igd_cepat|length == 1 %}
+    <input type="hidden" name="unit_layanan_id" value="{{ unit_igd_cepat[0][0].id }}">
+    {% else %}
+    <label class="grid gap-1">Unit IGD
+      <select name="unit_layanan_id" required class="rounded-lg border border-ui-control-line p-2">
+        <option value="">Pilih unit IGD</option>
+        {% for unit, lokasi in unit_igd_cepat %}<option value="{{ unit.id }}">{{ unit.nama }} · {{ lokasi }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <button class="rounded-lg border border-ui-control-line px-3 py-2 font-semibold text-ui-on-selection">Daftar cepat pasien emergensi tanpa identitas</button>
+  </form>
+  {% endif %}
   <div class="antrean-controls">
-  {% if boleh_daftar and unit and penjamin %}
+  {% if boleh_daftar and (unit or tempat_inap) and penjamin %}
   <div class="antrean-search-row">
     {% with pencarian_antrean=true %}
       {% include "partials/pencarian_pasien_global.html" %}
@@ -21,7 +38,7 @@
   {% endif %}
   {% include "partials/filter_posisi_antrean.html" %}
   </div>
-  {% if boleh_daftar and unit and penjamin %}
+  {% if boleh_daftar and (unit or tempat_inap) and penjamin %}
   <section id="panel-daftar-kunjungan" class="patient-panel" aria-labelledby="judul-daftar-kunjungan"{% if not pasien_terpilih %} hidden{% endif %}>
     <div class="flex items-center justify-between gap-3 border-b border-ui-line px-5 py-4">
       <h2 id="judul-daftar-kunjungan" class="text-base font-semibold">Daftarkan kunjungan</h2>
@@ -33,11 +50,14 @@
       <label class="grid gap-1 text-sm">
         Layanan yang dituju
         <select id="layanan-pendaftaran" name="jenis" required class="rounded-lg border border-ui-control-line p-2">
-          <option value="rawat_jalan"{% if 'rawat_jalan' not in jenis_unit_pendaftaran %} disabled{% endif %}>Rawat jalan</option>
-          <option value="igd"{% if 'igd' not in jenis_unit_pendaftaran %} disabled{% elif posisi == 'igd' %} selected{% endif %}>Rawat darurat</option>
+          <option value="rawat_jalan"{% if 'rawat_jalan' not in jenis_unit_pendaftaran %} disabled{% endif %}>Rawat Jalan (AMB)</option>
+          <option value="igd"{% if 'igd' not in jenis_unit_pendaftaran %} disabled{% elif posisi == 'igd' %} selected{% endif %}>Rawat Darurat (EMER)</option>
+          <option value="rawat_inap"{% if not tempat_inap %} disabled{% endif %}>Rawat Inap (IMP)</option>
+          <option value="virtual"{% if 'rawat_jalan' not in jenis_unit_pendaftaran %} disabled{% endif %}>Virtual (VR)</option>
+          <option value="home_health"{% if 'rawat_jalan' not in jenis_unit_pendaftaran %} disabled{% endif %}>Kunjungan Rumah (HH)</option>
         </select>
       </label>
-      <label id="tujuan-pendaftaran" class="grid gap-1 text-sm">
+      <label id="tujuan-pendaftaran" class="gap-1 text-sm">
         <span id="label-unit-pendaftaran">Unit tujuan</span>
         <select id="unit-pendaftaran" name="unit_layanan_id" required class="rounded-lg border border-ui-control-line p-2">
           <option value="">Pilih unit</option>
@@ -46,6 +66,14 @@
           {% endfor %}
         </select>
       </label>
+      <label id="tujuan-admisi" class="gap-1 text-sm" hidden>
+        Tempat tidur tersedia
+        <select name="tempat_tidur_id" required disabled class="max-w-full rounded-lg border border-ui-control-line p-2">
+          <option value="">Pilih tempat tidur</option>
+          {% for bed, bangsal in tempat_inap %}<option value="{{ bed.id }}">{{ bangsal }} · {{ bed.kode }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if id_admisi %}<input type="hidden" name="id_permintaan" value="{{ id_admisi }}">{% endif %}
       <label class="grid gap-1 text-sm">
         Penjamin
         <select name="penjamin_id" required class="rounded-lg border border-ui-control-line p-2">
@@ -54,7 +82,7 @@
         </select>
       </label>
       {% if dokter %}
-      <label id="grup-dpjp-pendaftaran" class="grid gap-1 text-sm">
+      <label id="grup-dpjp-pendaftaran" class="gap-1 text-sm">
         DPJP (opsional)
         <select id="dpjp-pendaftaran" name="dokter_id" class="rounded-lg border border-ui-control-line p-2">
           <option value="">Belum ditentukan</option>
@@ -81,13 +109,14 @@
     {% if posisi %}{% set params = dict(params, posisi=posisi) %}{% endif %}
     {% if pekerjaan %}{% set params = dict(params, pekerjaan=pekerjaan) %}{% endif %}
     {% if triase %}{% set params = dict(params, triase=triase) %}{% endif %}
+    {% if operasional_igd %}{% set params = dict(params, operasional_igd=operasional_igd) %}{% endif %}
     <a href="/rawat-jalan{% if params %}?{{ params|urlencode }}{% endif %}" {% if lokasi_id is none %}aria-current="page"{% endif %} class="text-ui-on-selection">Semua lokasi</a>
     {% for item in lokasi %}
     <a href="/rawat-jalan?{{ dict(params, lokasi_id=item.id)|urlencode }}" {% if lokasi_id == item.id %}aria-current="page"{% endif %} class="text-ui-on-selection">{{ item.nama }}</a>
     {% endfor %}
   </nav>
   {% endif %}
-  {% if boleh_daftar and unit and penjamin %}
+  {% if boleh_daftar and (unit or tempat_inap) and penjamin %}
   <p id="status-kunjungan" role="status" class="text-sm font-medium text-ui-on-selection empty:hidden"></p>
   <p id="status-pasien-baru" role="status" class="text-sm font-medium text-ui-on-selection empty:hidden"></p>
   {% elif boleh_daftar %}
@@ -110,22 +139,25 @@
     <p id="galat-pindah-antrean" role="alert" class="mx-5 mb-5 rounded-lg bg-red-50 p-3 text-sm text-red-800" hidden></p>
   </section>
   {% endif %}
-  {% if boleh_daftar and unit and penjamin %}
+  {% if boleh_daftar and (unit or tempat_inap) and penjamin %}
   {% include "partials/tray_pasien_baru.html" %}
 {% endif %}
 </aside>
-{% if boleh_daftar and unit and penjamin %}
+{% if boleh_daftar and (unit or tempat_inap) and penjamin %}
 <script>
   (() => {
     const layanan = document.getElementById('layanan-pendaftaran');
     const unit = document.getElementById('unit-pendaftaran');
     const tujuan = document.getElementById('tujuan-pendaftaran');
+    const admisi = document.getElementById('tujuan-admisi');
+    const bed = admisi.querySelector('select');
+    const form = layanan.form;
     const labelUnit = document.getElementById('label-unit-pendaftaran');
     const dpjp = document.getElementById('dpjp-pendaftaran');
 
     function aturDPJP() {
       if (!dpjp) return;
-      dpjp.disabled = layanan.value !== 'rawat_jalan';
+      dpjp.disabled = ['igd', 'rawat_inap'].includes(layanan.value);
       document.getElementById('grup-dpjp-pendaftaran').hidden = dpjp.disabled;
       for (const group of dpjp.querySelectorAll('optgroup')) {
         group.disabled = group.dataset.unit !== unit.value || !group.children.length;
@@ -136,16 +168,23 @@
 
     function aturUnit() {
       const igd = layanan.value === 'igd';
+      const inap = layanan.value === 'rawat_inap';
+      const jalur = igd ? 'igd' : 'rawat_jalan';
+      form.action = inap ? '/rawat-inap/admisi' : '/rawat-jalan';
+      unit.disabled = inap;
+      bed.disabled = !inap;
+      admisi.hidden = !inap;
       const tersedia = [];
       for (const opsi of unit.querySelectorAll('[data-jenis]')) {
-        opsi.disabled = opsi.dataset.jenis !== layanan.value;
+        opsi.disabled = opsi.dataset.jenis !== jalur;
         opsi.hidden = opsi.disabled;
         if (!opsi.disabled) tersedia.push(opsi);
       }
       if (tersedia.length === 1) unit.value = tersedia[0].value;
       else if (unit.selectedOptions[0]?.disabled) unit.value = '';
-      tujuan.hidden = igd && tersedia.length === 1;
-      labelUnit.textContent = igd ? 'Unit IGD tujuan' : 'Poli tujuan';
+      tujuan.hidden = inap || (igd && tersedia.length === 1);
+      labelUnit.textContent = igd ? 'Unit IGD tujuan'
+        : ['virtual', 'home_health'].includes(layanan.value) ? 'Unit penanggung jawab' : 'Poli tujuan';
       aturDPJP();
     }
 

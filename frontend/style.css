@@ -578,3 +578,96 @@
 }
 
 [data-kandidat-wilayah] [aria-selected="true"] { background: var(--ui-selection); }
+
+:is(#tujuan-pendaftaran, #tujuan-admisi, #grup-dpjp-pendaftaran):not([hidden]) { display: grid; }
+
+.demografi-kandidat {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 22;
+  max-height: 13rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.demografi-kandidat [aria-selected="true"] { background: var(--ui-selection); }
+
+/* Clinical triage colors use fixed swatches and readable labels in every theme. */
+.lencana-triase {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .125rem .4rem;
+  border: 1px solid #cbd5e1;
+  border-radius: .375rem;
+  background: #fff;
+  color: #172033;
+  font-size: .75rem;
+  font-weight: 650;
+}
+.tanda-warna-triase {
+  inline-size: .65rem;
+  block-size: .65rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--warna-triase);
+  outline: 1px solid #172033;
+}
+[data-warna-triase="merah"] { --warna-triase: #dc2626; }
+[data-warna-triase="oranye"] { --warna-triase: #f97316; }
+[data-warna-triase="kuning"] { --warna-triase: #facc15; }
+[data-warna-triase="hijau"] { --warna-triase: #16a34a; }
+[data-warna-triase="biru"] { --warna-triase: #2563eb; }
+[data-warna-triase="putih"] { --warna-triase: #fff; }
+.triase-nilai-kritis {
+  outline: 2px solid #dc2626;
+  outline-offset: 1px;
+}
+[data-warna-triase="hitam"] { --warna-triase: #000; }
+
+[data-form-triase],
+[data-form-triase] .panduan-iitt :is(div, label) {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-form-triase] :is(details, fieldset, label, input, textarea, select),
+[data-form-triase] .panduan-iitt a {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+[data-form-triase] .panduan-iitt { overflow-wrap: anywhere; }
+[data-form-triase] .panduan-iitt select { inline-size: 100%; }
+
+.triase-grid,
+.triase-kolom,
+.triase-penilaian {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .625rem;
+}
+.triase-isian-vital {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem .625rem;
+}
+[data-isi-bento-triase] {
+  container: bento-triase / inline-size;
+}
+[data-isi-bento-triase] [data-form-triase] { max-inline-size: none; }
+[data-isi-bento-triase] .triase-kartu {
+  min-inline-size: 0;
+  padding: .625rem .75rem .75rem;
+  border: 1px solid var(--ui-line);
+  border-radius: .625rem;
+  background: var(--ui-toolbar);
+}
+[data-isi-bento-triase] .triase-kartu legend { padding-inline: .25rem; }
+@container bento-triase (min-width: 44rem) {
+  .triase-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .triase-penilaian { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .triase-penilaian > :nth-child(n+3) { grid-column: 1 / -1; }
+  .triase-penilaian > label:first-child select { inline-size: 100%; }
+  .triase-isian-vital { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

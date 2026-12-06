@@ -1,19 +1,76 @@
+{% from "partials/jejak_waktu_igd.html" import jejak_waktu_igd_view %}
+{% from "partials/lencana_triase.html" import lencana_triase %}
 <section id="triase" aria-labelledby="judul-triase" class="mt-3 scroll-mt-20 border-t border-slate-200 pt-3">
   <h3 id="judul-triase" class="text-sm font-semibold">Triase</h3>
+  {{ jejak_waktu_igd_view(jejak_waktu_igd) }}
+  {% if terpilih.Kunjungan.disposisi_igd %}<p class="mt-1 text-sm">Disposisi {{ disposisi_igd[terpilih.Kunjungan.disposisi_igd] }}</p>{% endif %}
+  {% if boleh_catat_dokter_igd and terpilih.Kunjungan.status == 'diperiksa' and not terpilih.Kunjungan.dokter_melihat_at and riwayat_triase and riwayat_triase[0].Triase.prioritas != 'hitam' %}
+  <form method="post" action="/rawat-jalan/{{ terpilih.Kunjungan.id }}/dokter-melihat" class="mt-2">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <button class="font-medium text-ui-on-selection underline">Catat pemeriksaan dokter pertama</button>
+  </form>
+  {% endif %}
   {% if riwayat_triase %}
-  <p class="mt-1 text-sm">Prioritas saat ini <strong>{{ riwayat_triase[0].Triase.prioritas|capitalize }}</strong></p>
+  <p class="mt-1 text-sm">Prioritas saat ini {{ lencana_triase(riwayat_triase[0].Triase.prioritas, riwayat_triase[0].Triase.prioritas|capitalize) }}</p>
   <details class="mt-2 text-sm"{% if kunjungan_igd and not riwayat_triase %} open{% endif %}>
     <summary class="cursor-pointer font-medium text-teal-800">Riwayat triase</summary>
     <div class="overflow-x-auto">
       <table class="mt-2 w-full text-left">
-        <thead><tr><th scope="col">Waktu</th><th scope="col">Petugas</th><th scope="col">Prioritas</th><th scope="col">Catatan</th></tr></thead>
+        <thead><tr><th scope="col">Triase selesai</th><th scope="col">Petugas</th><th scope="col">Prioritas</th><th scope="col">Catatan</th></tr></thead>
         <tbody class="divide-y divide-slate-200">
           {% for penilaian, petugas in riwayat_triase %}
           <tr>
             <td class="py-2 pr-3">{{ waktu_kunjungan(penilaian.dicatat_at) }}</td>
-            <td class="pr-3">{{ petugas }}</td>
-            <td class="pr-3">{{ penilaian.prioritas|capitalize }}</td>
-            <td class="break-words">{{ penilaian.catatan }}</td>
+            <td class="pr-3">{{ petugas }} · ID {{ penilaian.petugas_id }}</td>
+            <td class="pr-3">{{ lencana_triase(penilaian.prioritas, ("ESI " ~ penilaian.asesmen.esi ~ " · " if penilaian.asesmen and penilaian.asesmen.esi else "ATS " ~ penilaian.asesmen.ats ~ " · " if penilaian.asesmen and penilaian.asesmen.ats else "") ~ (penilaian.prioritas|capitalize)) }}</td>
+            <td class="break-words">
+              {{ penilaian.catatan }}
+              {% if penilaian.mulai_at %}<div>Mulai {{ waktu_kunjungan(penilaian.mulai_at) }}</div>{% endif %}
+              {% if penilaian.asesmen %}
+              {% set data = penilaian.asesmen %}
+              {% if data.protokol == 'iitt-rutin' %}
+              <div>IITT · {{ alur_iitt.get(data.iitt_alur, '') }} · {{ temuan_iitt.get(data.iitt_temuan, '') }}</div>
+              {% endif %}
+              {% for nama, label, opsi in [
+                ('cara_datang', 'Cara datang', layanan_triase.CARA_DATANG),
+                ('kasus', 'Kasus', layanan_triase.KASUS),
+                ('kondisi_tiba', 'Kondisi tiba', layanan_triase.KONDISI_TIBA)
+              ] if nama in data %}
+              <div>{{ label }} · {{ opsi[data[nama]] }}</div>
+              {% endfor %}
+              {% if data.survei or data.abcde %}
+              <dl class="my-1">
+                {% for kode, label in layanan_triase.ABCDE.items() %}
+                {% set temuan = data.get('survei', {}).get(kode, {}) %}
+                {% set catatan_abcde = data.get('abcde', {}).get(kode) %}
+                {% if temuan or catatan_abcde %}
+                <div class="break-words">
+                  <dt class="font-medium">{{ label }}</dt>
+                  {% for bidang, judul, opsi, jamak in layanan_triase.SURVEI[kode] if bidang in temuan %}
+                  <dd>{{ judul }} · {{ opsi[temuan[bidang]] if not jamak else '' }}{% if jamak %}{% for item in temuan[bidang] %}{{ opsi[item] }}{{ ', ' if not loop.last else '' }}{% endfor %}{% endif %}</dd>
+                  {% endfor %}
+                  {% if catatan_abcde %}<dd class="whitespace-pre-line">{{ catatan_abcde }}</dd>{% endif %}
+                </div>
+                {% endif %}
+                {% endfor %}
+              </dl>
+              {% endif %}
+              {% if data.gcs_komponen %}
+              <div>Komponen GCS{% for komponen, nilai in data.gcs_komponen.items() %} {{ komponen|upper }}{{ nilai }}{% endfor %}</div>
+              {% endif %}
+              {% if data.peringatan_kritis %}
+              <div>Nilai kritis · {% for nama in data.peringatan_kritis %}{{ layanan_triase.LABEL_NILAI_KRITIS[nama] }}{{ ', ' if not loop.last else '' }}{% endfor %}</div>
+              {% endif %}
+              {% if data.keluhan or data.kode_gejala %}<div>Keluhan {{ data.keluhan or '' }} {{ data.kode_gejala or '' }}</div>{% endif %}
+              {% for nama, label in [('sistolik','Sistolik'),('diastolik','Diastolik'),('nadi','Nadi'),('respirasi','RR'),('suhu','Suhu'),('saturasi','SpO₂'),('nyeri','Nyeri'),('gcs','GCS'),('avpu','AVPU')] if nama in data %}
+              <span class="inline-block me-2">{{ label }} {{ data[nama] }}</span>
+              {% endfor %}
+              {% for nama, label in [('sumbatan_jalan_napas','Sumbatan jalan napas'),('perdarahan','Perdarahan tidak terkendali'),('nyeri_dada','Nyeri dada')] if data.get(nama) %}
+              <div>! {{ label }}</div>
+              {% endfor %}
+              {% endif %}
+              {% if penilaian.saran_prioritas %}<div>{{ lencana_triase(penilaian.saran_prioritas, ("Acuan IITT " if penilaian.asesmen and penilaian.asesmen.protokol == "iitt-rutin" else "Saran SOP ") ~ penilaian.saran_prioritas) }}{% if penilaian.alasan_override %} · {{ penilaian.alasan_override }}{% endif %}</div>{% elif penilaian.alasan_override %}<div>Tindak lanjut {{ penilaian.alasan_override }}</div>{% endif %}
+            </td>
           </tr>
           {% endfor %}
         </tbody>

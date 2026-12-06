@@ -14,7 +14,8 @@
 {% macro konteks(baris) %}
 {% set kunjungan, lokasi, dokter = baris %}
 <dl class="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
-  <div><dt class="text-xs text-slate-600">Lokasi dan unit</dt><dd class="font-medium">{{ lokasi }} · {% if kunjungan.jenis == 'igd' %}IGD · {% elif kunjungan.jenis == 'rawat_inap' %}Rawat Inap · {% endif %}{{ kunjungan.poli or 'Unit belum tercatat' }}</dd></div>
+  {% if kunjungan.kode_encounter %}<div><dt class="text-xs text-slate-600">Kelas kunjungan</dt><dd class="font-medium">{{ {'AMB':'Rawat Jalan', 'EMER':'Rawat Darurat', 'IMP':'Rawat Inap', 'VR':'Virtual', 'HH':'Kunjungan Rumah'}[kunjungan.kode_encounter] }} ({{ kunjungan.kode_encounter }})</dd></div>{% endif %}
+<div><dt class="text-xs text-slate-600">Lokasi dan unit</dt><dd class="font-medium">{{ lokasi }} · {% if kunjungan.jenis == 'igd' %}IGD · {% elif kunjungan.jenis == 'rawat_inap' %}Rawat Inap · {% endif %}{{ kunjungan.poli or 'Unit belum tercatat' }}</dd></div>
   <div><dt class="text-xs text-slate-600">DPJP</dt><dd class="font-medium">{{ dokter or 'Belum ditentukan' }}</dd></div>
   <div><dt class="text-xs text-slate-600">Status</dt><dd class="mt-0.5">{{ status_kunjungan(kunjungan.status) }} {{ lencana_emergensi(kunjungan) }}</dd></div>
 </dl>

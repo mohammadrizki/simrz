@@ -1,14 +1,171 @@
-<form data-form-triase method="post" action="/rawat-jalan/{{ kunjungan_triase.id }}/triase" class="mt-2 grid max-w-xl gap-2">
+{% from "partials/lencana_triase.html" import lencana_triase %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% set protokol = 'iitt' if iitt else sop_triase.get('protokol', 'esi') %}
+{% set sebelumnya = triase_terakhir.asesmen or {} if triase_terakhir else {} %}
+{% macro pilihan(nama, label, opsi, jamak=false, nilai=none) %}
+<fieldset class="min-w-0">
+  <legend class="font-medium">{{ label }}</legend>
+  <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+    {% for kode, teks in opsi.items() %}
+    <label class="flex items-baseline gap-1">
+      <input type="{{ 'checkbox' if jamak else 'radio' }}" name="{{ nama }}" value="{{ kode }}"{% if kode == nilai %} checked{% endif %}>
+      <span>{{ teks }}</span>
+    </label>
+    {% endfor %}
+  </div>
+</fieldset>
+{% endmacro %}
+{% macro angka(nama, label, min, max, step=1) %}
+<label class="grid min-w-0 gap-1">{{ label }}
+  <input type="number" name="{{ nama }}" min="{{ min }}" max="{{ max }}" step="{{ step }}" class="w-full min-w-0 rounded-lg border border-ui-control-line p-2">
+</label>
+{% endmacro %}
+{% macro daftar(nama, label, opsi, nilai=none) %}
+<label class="grid min-w-0 gap-1">{{ label }}
+  <select name="{{ nama }}" class="w-full rounded-lg border border-ui-control-line p-2">
+    <option value="">Belum dicatat</option>
+    {% for kode, teks in opsi.items() %}<option value="{{ kode }}"{% if kode == nilai %} selected{% endif %}>{{ teks }}</option>{% endfor %}
+  </select>
+</label>
+{% endmacro %}
+<form data-form-triase data-spo2-bawah="{{ sop_triase.get('spo2_bawah') or '' }}" data-gcs-bawah="{{ sop_triase.get('gcs_bawah') or '' }}" method="post" action="/rawat-jalan/{{ kunjungan_triase.id }}/triase" class="mt-2 grid gap-2">
   <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
   <input type="hidden" name="triase_sebelumnya" value="{{ triase_terakhir.id if triase_terakhir else 0 }}">
-  <label class="grid gap-1">Prioritas
-    <select name="prioritas" required class="w-fit rounded-lg border border-ui-control-line p-2">
-      <option value="">Pilih prioritas</option>
-      {% for warna in ('merah', 'kuning', 'hijau') %}<option value="{{ warna }}">{{ warna|capitalize }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="grid gap-1">Catatan penilaian
-    <textarea name="catatan" required maxlength="250" rows="2" class="rounded-lg border border-ui-control-line p-2"></textarea>
-  </label>
-  <button class="w-fit rounded-lg bg-ui-action px-3 py-2 font-semibold text-ui-on-action">Simpan triase</button>
+  <input type="hidden" name="mulai_at">
+  <input type="hidden" name="protokol_form" value="{{ protokol }}">
+  <fieldset class="triase-kartu grid gap-2">
+    <legend class="font-semibold">Kedatangan</legend>
+    <p>Datang {{ waktu_kunjungan(kunjungan_triase.masuk_at) }}</p>
+    <p class="text-ui-muted">Lengkapi ketiga isian kedatangan untuk triase rutin.</p>
+    <div class="triase-grid">
+      {{ daftar('cara_datang', 'Cara datang', layanan_triase.CARA_DATANG, sebelumnya.cara_datang) }}
+      {{ daftar('kondisi_tiba', 'Kondisi saat datang', layanan_triase.KONDISI_TIBA, sebelumnya.kondisi_tiba) }}
+    </div>
+    {{ pilihan('kasus', 'Kasus', layanan_triase.KASUS, nilai=sebelumnya.kasus) }}
+    <div class="triase-grid">
+      <label class="grid gap-1">Keluhan utama
+        <textarea name="keluhan" maxlength="500" rows="2" class="rounded-lg border border-ui-control-line p-2"></textarea>
+      </label>
+      <label class="grid content-start gap-1">Kode keluhan ICD-10
+        <input name="kode_gejala" maxlength="15" class="w-32 rounded-lg border border-ui-control-line p-2">
+      </label>
+    </div>
+    <div data-saran-icd-triase role="group" aria-label="Kandidat kode keluhan ICD-10" class="rounded-lg border border-ui-line bg-ui-content p-2" hidden>
+      <p data-status-icd-triase role="status" class="text-sm text-ui-muted"></p>
+      <ul data-hasil-icd-triase class="mt-1 grid gap-1 empty:hidden"></ul>
+    </div>
+  </fieldset>
+
+  <h3 class="font-semibold">Primary Survey ABCDE</h3>
+  <div class="triase-grid">
+    {% for kode, label in layanan_triase.ABCDE.items() %}
+    <fieldset class="triase-kartu grid content-start gap-2">
+      <legend class="font-semibold">{{ label }}</legend>
+      {% for nama, label, opsi, jamak in layanan_triase.SURVEI[kode] %}
+      {{ pilihan(nama, label, opsi, jamak) }}
+      {% endfor %}
+      {% if kode in ('b', 'c') %}
+      <button type="submit" data-simpan-resusitasi="{{ 'napas' if kode == 'b' else 'nadi' }}" formnovalidate hidden class="w-fit rounded-lg bg-red-700 px-3 py-2 font-semibold text-white">Simpan cepat · zona merah</button>
+      {% endif %}
+      {% if kode == 'b' %}
+      <div class="triase-isian-vital">
+        {{ angka('respirasi', 'RR (x/menit)', 0, 999) }}
+        {{ angka('saturasi', 'SpO₂ (%)', 0, 100) }}
+      </div>
+      {% elif kode == 'c' %}
+      <div class="triase-isian-vital">
+        {{ angka('nadi', 'Nadi (x/menit)', 0, 999) }}
+        {{ angka('sistolik', 'Sistolik (mmHg)', 0, 999) }}
+        {{ angka('diastolik', 'Diastolik (mmHg)', 0, 999) }}
+      </div>
+      {% elif kode == 'd' %}
+      <fieldset>
+        <legend class="font-medium">Glasgow Coma Scale</legend>
+        <div class="triase-isian-vital">
+          {{ angka('gcs_e', 'E · Mata (1–4)', 1, 4) }}
+          {{ angka('gcs_v', 'V · Verbal (1–5)', 1, 5) }}
+          {{ angka('gcs_m', 'M · Motor (1–6)', 1, 6) }}
+        </div>
+        <p>Total GCS <output data-total-gcs aria-live="polite">—</output></p>
+      </fieldset>
+      {% elif kode == 'e' %}
+      <div class="triase-isian-vital">
+        {{ angka('suhu', 'Suhu (°C)', 0, 99, 0.1) }}
+        {{ angka('nyeri', 'Nyeri (0–10)', 0, 10) }}
+      </div>
+      {% endif %}
+      <label class="grid gap-1">Temuan / tindakan lain
+        <input name="abcde_{{ kode }}" maxlength="250" class="w-full rounded-lg border border-ui-control-line p-2">
+      </label>
+    </fieldset>
+    {% endfor %}
+    <fieldset class="triase-kartu">
+      <legend class="font-semibold">Tanda bahaya tambahan</legend>
+      <label><input type="checkbox" name="nyeri_dada" value="true"> Nyeri dada</label>
+    </fieldset>
+  </div>
+      {% if iitt %}
+      <details class="panduan-iitt rounded-lg border border-ui-line p-3">
+        <summary class="cursor-pointer text-sm font-medium">Panduan dan telaah IITT</summary>
+        <div class="mt-2 grid gap-2">
+          <div class="flex flex-wrap gap-3 font-medium text-ui-on-selection underline">
+            <a href="https://cdn.who.int/media/docs/default-source/integrated-health-services-(ihs)/csy/iitt/iitt_adult.pdf" target="_blank" rel="noopener noreferrer">Panduan usia ≥12 tahun</a>
+            <a href="https://cdn.who.int/media/docs/default-source/integrated-health-services-(ihs)/csy/iitt/iitt_pediatric.pdf" target="_blank" rel="noopener noreferrer">Panduan usia &lt;12 tahun</a>
+            <a href="https://www.who.int/tools/triage" target="_blank" rel="noopener noreferrer">Kartu referensi WHO</a>
+          </div>
+          <label class="grid gap-1">Panduan yang digunakan
+            <select name="iitt_alur" class="rounded-lg border border-ui-control-line p-2">
+              <option value="">Pilih kelompok usia</option>
+              {% for kode, label in iitt.ALUR_IITT.items() %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="grid gap-1">Temuan telaah petugas
+            <select name="iitt_temuan" class="rounded-lg border border-ui-control-line p-2">
+              <option value="">Pilih hasil telaah</option>
+              {% for kode, label in iitt.TEMUAN_IITT.items() %}<option value="{{ kode }}">{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+      </details>
+      {% endif %}
+  <fieldset class="triase-kartu grid gap-2">
+    <legend class="font-semibold">Keputusan akhir triase</legend>
+    {% if iitt %}
+    <label class="grid gap-1">Prioritas
+      <select name="prioritas" class="w-fit rounded-lg border border-ui-control-line p-2">
+        <option value="">Pilih prioritas</option>
+        {% for warna in warna_triase %}<option value="{{ warna }}">{{ warna|capitalize }} · {{ iitt.ARAH_IITT[warna] }}</option>{% endfor %}
+      </select>
+    </label>
+    {% else %}
+    <label class="grid gap-1">Level {{ protokol|upper }}
+      <select name="level" class="w-fit rounded-lg border border-ui-control-line p-2">
+        <option value="">Pilih level</option>
+        {% for level, zona in layanan_triase.zona_level(sop_triase).items() %}
+        <option value="{{ level }}" data-zona="{{ zona }}">{{ protokol|upper }} {{ level }} · {{ layanan_triase.ESI_LABEL[level] if protokol == 'esi' else ('Segera' if level == 1 else layanan_triase.ATS_MENIT[level] ~ ' menit') }} · Zona {{ zona|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <a href="{{ 'https://acem.org.au/Content-Sources/Advancing-Emergency-Medicine/Better-Outcomes-for-Patients/Triage' if protokol == 'ats' else 'https://www.ena.org/education/emergency-nursing-triage-education-program/triage-portfolio' }}" target="_blank" rel="noopener noreferrer" class="w-fit text-ui-on-selection underline">Panduan {{ protokol|upper }}</a>
+    {% endif %}
+    <p data-zona-triase role="status" class="font-medium" hidden></p>
+    <p data-peringatan-kritis role="status" class="rounded-md border border-red-700 p-2 font-medium text-red-800 dark:text-red-300" hidden></p>
+    {% for zona in ('merah', 'kuning', 'hijau') if iitt or zona == 'merah' %}
+    <p data-saran-triase="{{ zona }}" role="status" hidden>{{ lencana_triase(zona, ("Acuan IITT: " if iitt else "Saran SOP: ") ~ zona|capitalize) }}</p>
+    {% endfor %}
+    {% if iitt %}
+    <p data-saran-triase="risiko" role="status" hidden>Tingkatkan prioritas atau minta telaah segera oleh klinisi penanggung jawab.</p>
+    {% endif %}
+    <label class="gap-1" data-alasan-override hidden>Alasan perbedaan prioritas atau tindak lanjut
+      <textarea name="alasan_override" maxlength="250" rows="2" class="rounded-lg border border-ui-control-line p-2"></textarea>
+    </label>
+    <label class="grid gap-1">{{ 'Alasan penilaian ulang' if triase_terakhir else 'Catatan penilaian' }}
+      <textarea name="catatan" maxlength="250" rows="2" class="rounded-lg border border-ui-control-line p-2"></textarea>
+    </label>
+    <p class="text-ui-muted">{% if petugas_triase %}Petugas {{ petugas_triase.nama_lengkap }} · ID {{ petugas_triase.id }}. {% endif %}Jam selesai tercatat saat disimpan.</p>
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="w-fit rounded-lg bg-ui-action px-3 py-2 font-semibold text-ui-on-action">Simpan triase</button>
+      <button type="submit" data-simpan-resusitasi formnovalidate hidden class="w-fit rounded-lg bg-red-700 px-3 py-2 font-semibold text-white">Simpan cepat · zona merah</button>
+    </div>
+  </fieldset>
 </form>

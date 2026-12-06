@@ -2,6 +2,8 @@ import './style.css';
 import './workspace.js';
 import './rubrik-pendidikan.js';
 import './pasien-tray.js';
+import './triase-antrean.js';
+import './saran-icd-triase.js';
 import { pasangAutocompleteAlamat } from './alamat-pasien.js';
 import './saran-katalog.js';
 import { pasangSaranIcd } from './saran-icd.js';
@@ -14,6 +16,59 @@ import StarterKit from '@tiptap/starter-kit';
 
 window.htmx = htmx;
 pasangAutocompleteAlamat();
+
+function perbaruiSaranTriase(event) {
+  const form = event.target.closest('[data-form-triase]');
+  if (!form) return;
+  const fields = form.elements;
+  if (!fields.mulai_at.value) fields.mulai_at.value = new Date().toISOString();
+  const komponen = [fields.gcs_e, fields.gcs_v, fields.gcs_m];
+  const total = komponen.every(input => input.value !== '' && input.validity.valid)
+    ? komponen.reduce((jumlah, input) => jumlah + Number(input.value), 0) : null;
+  form.querySelector('[data-total-gcs]').value = total ?? '—';
+
+  const doa = fields.kondisi_tiba.value === 'doa';
+  const napasHenti = fields.pola_napas.value === 'apnea';
+  const nadiTidakTeraba = fields.kekuatan_nadi.value === 'tidak_teraba';
+  const resusitasi = !doa && (napasHenti || nadiTidakTeraba);
+  const prioritas = doa ? 'hitam' : resusitasi ? 'merah'
+    : fields.prioritas?.value || fields.level?.selectedOptions[0]?.dataset.zona;
+  for (const tombol of form.querySelectorAll('[data-simpan-resusitasi]')) {
+    tombol.hidden = !resusitasi || (tombol.dataset.simpanResusitasi === 'napas' && !napasHenti)
+      || (tombol.dataset.simpanResusitasi === 'nadi' && !nadiTidakTeraba);
+  }
+  const zona = form.querySelector('[data-zona-triase]');
+  zona.hidden = !prioritas;
+  zona.textContent = prioritas ? `Zona ${prioritas.toUpperCase()}${resusitasi ? ' · Resusitasi segera' : ''}` : '';
+
+  const ukur = input => input.value !== '' && input.validity.valid ? Number(input.value) : null;
+  const saturasi = ukur(fields.saturasi);
+  const respirasi = ukur(fields.respirasi);
+  const sistolik = ukur(fields.sistolik);
+  const tanda = [
+    [fields.saturasi, saturasi !== null && saturasi < 90, 'SpO₂ < 90%'],
+    [fields.respirasi, respirasi !== null && (respirasi < 10 || respirasi > 30), 'RR di luar 10–30/menit'],
+    [form.querySelector('[data-total-gcs]'), total !== null && total <= 8, 'GCS ≤ 8'],
+    [fields.sistolik, sistolik !== null && sistolik < 90, 'Sistolik < 90 mmHg'],
+  ];
+  for (const [element, kritis] of tanda) element.classList.toggle('triase-nilai-kritis', kritis);
+  const pesanKritis = form.querySelector('[data-peringatan-kritis]');
+  const daftarKritis = tanda.filter(([, kritis]) => kritis).map(([, , label]) => label);
+  pesanKritis.hidden = !daftarKritis.length;
+  pesanKritis.textContent = daftarKritis.length ? `Peringatan nilai kritis: ${daftarKritis.join(', ')}` : '';
+
+  const diBawah = (nilai, batas) => nilai !== null && batas !== '' && nilai < Number(batas);
+  const merahSop = diBawah(saturasi, form.dataset.spo2Bawah) || diBawah(total, form.dataset.gcsBawah);
+  const temuan = fields.iitt_temuan?.value;
+  const saran = resusitasi || doa ? ''
+    : fields.iitt_temuan ? (temuan === 'tidak_ada' ? 'hijau' : temuan) : (merahSop ? 'merah' : '');
+  const perluAlasan = saran === 'risiko' || Boolean(saran && prioritas && prioritas !== saran && prioritas !== 'merah');
+  for (const pesan of form.querySelectorAll('[data-saran-triase]')) pesan.hidden = pesan.dataset.saranTriase !== saran;
+  form.querySelector('[data-alasan-override]').hidden = !perluAlasan;
+  fields.alasan_override.required = perluAlasan;
+}
+document.addEventListener('input', perbaruiSaranTriase);
+document.addEventListener('change', perbaruiSaranTriase);
 
 const CLINICAL_SNIPPETS = {
   soap_umum: `

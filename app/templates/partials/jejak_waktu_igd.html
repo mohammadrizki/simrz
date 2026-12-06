@@ -1,0 +1,13 @@
+{% from "partials/waktu.html" import waktu_kunjungan %}
+
+{% macro jejak_waktu_igd_view(tahap) %}
+<dl class="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm" aria-label="Waktu respons IGD">
+  {% for label, waktu, durasi, acuan in tahap %}
+  <div>
+    <dt class="font-medium">{{ label }}</dt>
+    <dd>{{ waktu_kunjungan(waktu) }}</dd>
+    {% if durasi %}<dd class="text-ui-muted">{{ durasi }} {{ acuan }}</dd>{% endif %}
+  </div>
+  {% endfor %}
+</dl>
+{% endmacro %}

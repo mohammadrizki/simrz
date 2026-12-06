@@ -11,7 +11,7 @@ from sqlalchemy.orm import aliased
 
 from app.auth import require_user, verify_csrf
 from app.database import get_db
-from app.models import AdmisiRawatInap, Kunjungan, Lokasi, Pasien, PerpindahanRawatInap, Role, TempatTidur, UnitLayanan, User
+from app.models import AdmisiRawatInap, Kunjungan, Lokasi, Pasien, Penjamin, PerpindahanRawatInap, Role, TempatTidur, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.routers.fasilitas import Kode, Nama
 from app.services import cakupan_petugas as cakupan
@@ -122,14 +122,16 @@ async def tambah_tempat_tidur(
     return RedirectResponse("/rawat-inap#bangsal", status_code=303)
 
 
-def respons_admisi(request: Request, visit: Kunjungan):
+def respons_admisi(request: Request, visit: Kunjungan, *, langsung: bool):
     if request.headers.get("accept") == "application/json":
-        return JSONResponse({"unit_id": visit.unit_layanan_id, "unit": visit.poli},
-                            headers={"Cache-Control": "no-store"})
+        data = {"unit_id": visit.unit_layanan_id, "unit": visit.poli}
+        if langsung:
+            data["url"] = f"/rawat-inap/admisi/{visit.id}"
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
     return RedirectResponse(f"/rawat-inap/admisi/{visit.id}", status_code=303)
 
 
-async def admisi_tersimpan(db: AsyncSession, nomor: str, pasien_id: int, bed_id: int, asal_id: int | None):
+async def admisi_tersimpan(db: AsyncSession, nomor: str, pasien_id: int, bed_id: int, asal_id: int | None, penjamin_id: int | None):
     row = (await db.execute(
         select(Kunjungan, AdmisiRawatInap)
         .outerjoin(AdmisiRawatInap, AdmisiRawatInap.kunjungan_id == Kunjungan.id)
@@ -139,6 +141,7 @@ async def admisi_tersimpan(db: AsyncSession, nomor: str, pasien_id: int, bed_id:
         return None
     visit, admisi = row
     if (visit.jenis != "rawat_inap" or visit.pasien_id != pasien_id or not admisi
+            or (asal_id is None and visit.penjamin_id != penjamin_id)
             or admisi.tempat_tidur_id != bed_id or admisi.kunjungan_asal_id != asal_id):
         raise HTTPException(409, "Nomor pengiriman sudah digunakan.")
     return visit
@@ -178,6 +181,7 @@ async def buat_admisi(
     tempat_tidur_id: Annotated[int, Form(gt=0)], id_permintaan: Annotated[UUID, Form()],
     kunjungan_asal_id: Annotated[int | None, Form(gt=0)] = None,
     alasan_admisi: Annotated[str | None, Form(max_length=250)] = None,
+    penjamin_id: Annotated[int | None, Form(gt=0)] = None,
     user: User = Depends(petugas_admisi), db: AsyncSession = Depends(get_db),
 ):
     ward = await db.scalar(
@@ -189,6 +193,9 @@ async def buat_admisi(
     pasien_id = await db.scalar(select(Pasien.id).where(Pasien.no_rm == no_rm.strip().upper()))
     if pasien_id is None:
         raise HTTPException(404, "Nomor rekam medis tidak ditemukan.")
+    penjamin = await db.get(Penjamin, penjamin_id) if penjamin_id is not None else None
+    if penjamin_id is not None and (penjamin is None or kunjungan_asal_id is not None):
+        raise HTTPException(422, "Penjamin tidak tersedia untuk admisi tersebut.")
     asal = None
     if kunjungan_asal_id is not None:
         alasan_admisi = (alasan_admisi or "").strip()
@@ -200,19 +207,21 @@ async def buat_admisi(
                     and not await cakupan.kunci_akses_pendaftaran(db, user, asal.unit_layanan_id))):
             raise HTTPException(404, "Kunjungan asal atau bangsal tujuan tidak tersedia di lokasi ini.")
     nomor = str(id_permintaan)
-    sebelumnya = await admisi_tersimpan(db, nomor, pasien_id, tempat_tidur_id, kunjungan_asal_id)
+    sebelumnya = await admisi_tersimpan(db, nomor, pasien_id, tempat_tidur_id, kunjungan_asal_id, penjamin_id)
     if sebelumnya is not None:
-        return respons_admisi(request, sebelumnya)
+        return respons_admisi(request, sebelumnya, langsung=kunjungan_asal_id is None)
 
     if asal is not None:
         diakhiri = await db.scalar(update(Kunjungan).where(
             Kunjungan.id == asal.id, Kunjungan.status.in_(STATUS_AKTIF),
-        ).values(status="selesai", keluar_at=datetime.now(UTC)).returning(Kunjungan.id))
+        ).values(status="selesai", keluar_at=datetime.now(UTC),
+                 disposisi_igd="rawat_inap" if asal.jenis == "igd" else None).returning(Kunjungan.id))
         if diakhiri is None:
             raise HTTPException(409, "Kunjungan asal sudah berakhir.")
     visit = Kunjungan(no_kunjungan=nomor, pasien_id=pasien_id, lokasi_id=ward.lokasi_id, unit_layanan_id=ward.id,
-                      jenis="rawat_inap", status="diperiksa", poli=ward.nama,
-                      penjamin_id=asal.penjamin_id if asal else None, penjamin=asal.penjamin if asal else None)
+                      jenis="rawat_inap", kelas_encounter="IMP", status="diperiksa", poli=ward.nama,
+                      penjamin_id=asal.penjamin_id if asal else penjamin_id,
+                      penjamin=asal.penjamin if asal else (penjamin.nama if penjamin else None))
     db.add(visit)
     try:
         await db.flush()
@@ -221,9 +230,9 @@ async def buat_admisi(
         await db.flush()
     except IntegrityError:
         await db.rollback()
-        sebelumnya = await admisi_tersimpan(db, nomor, pasien_id, tempat_tidur_id, kunjungan_asal_id)
+        sebelumnya = await admisi_tersimpan(db, nomor, pasien_id, tempat_tidur_id, kunjungan_asal_id, penjamin_id)
         if sebelumnya is not None:
-            return respons_admisi(request, sebelumnya)
+            return respons_admisi(request, sebelumnya, langsung=kunjungan_asal_id is None)
         bentrok = await db.scalar(select(AdmisiRawatInap.kunjungan_id).where(
             AdmisiRawatInap.selesai_at.is_(None),
             or_(AdmisiRawatInap.pasien_id == pasien_id, AdmisiRawatInap.tempat_tidur_id == tempat_tidur_id),
@@ -235,22 +244,24 @@ async def buat_admisi(
     if asal is not None:
         await log(db, user, "admit_from_visit", "kunjungan", asal.id, pasien_id,
                   request.client.host if request.client else None)
-    respons = respons_admisi(request, visit)
+    respons = respons_admisi(request, visit, langsung=kunjungan_asal_id is None)
     await db.commit()
     return respons
 
 
-async def bed_tersedia_di_lokasi(db: AsyncSession, user: User, lokasi_id: int):
+async def bed_tersedia_di_lokasi(db: AsyncSession, user: User, lokasi_id: int | None):
     terisi = select(AdmisiRawatInap.kunjungan_id).where(
         AdmisiRawatInap.tempat_tidur_id == TempatTidur.id,
         AdmisiRawatInap.selesai_at.is_(None),
     ).exists()
-    return (await db.execute(
+    stmt = (
         select(TempatTidur, UnitLayanan.nama).join(UnitLayanan, UnitLayanan.id == TempatTidur.unit_id)
-        .where(UnitLayanan.jenis == "rawat_inap", UnitLayanan.lokasi_id == lokasi_id,
-               cakupan.unit_diizinkan(UnitLayanan.id, user), ~terisi)
+        .where(UnitLayanan.jenis == "rawat_inap", cakupan.unit_diizinkan(UnitLayanan.id, user), ~terisi)
         .order_by(UnitLayanan.nama, TempatTidur.kode, TempatTidur.id)
-    )).all()
+    )
+    if lokasi_id is not None:
+        stmt = stmt.where(UnitLayanan.lokasi_id == lokasi_id)
+    return (await db.execute(stmt)).all()
 
 
 async def perpindahan_terakhir_id(db: AsyncSession, kunjungan_id: int) -> int:

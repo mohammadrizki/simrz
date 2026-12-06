@@ -92,6 +92,34 @@ async def ubah_organisasi(
     return await simpan_master(db, request, user, organisasi, "update")
 
 
+@router.post("/triase", dependencies=[Depends(verify_csrf)])
+async def ubah_triase(
+    request: Request, skala: Annotated[int, Form(ge=3, le=5)],
+    protokol: Annotated[Literal["esi", "ats"], Form()] = "esi",
+    esi_zona_2: Annotated[Literal["merah", "kuning"], Form()] = "merah",
+    ats_zona_2: Annotated[Literal["merah", "oranye"], Form()] = "oranye",
+    ats_zona_5: Annotated[Literal["hijau", "putih"], Form()] = "hijau",
+    spo2_bawah: Annotated[int | None, Form(ge=1, le=100)] = None,
+    gcs_bawah: Annotated[int | None, Form(ge=4, le=15)] = None,
+    sla_merah: Annotated[int | None, Form(ge=0, le=1440)] = None,
+    sla_oranye: Annotated[int | None, Form(ge=0, le=1440)] = None,
+    sla_kuning: Annotated[int | None, Form(ge=0, le=1440)] = None,
+    sla_hijau: Annotated[int | None, Form(ge=0, le=1440)] = None,
+    sla_biru: Annotated[int | None, Form(ge=0, le=1440)] = None,
+    user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    if skala not in (3, 5):
+        raise HTTPException(422, "Pilih skala 3 atau 5 warna.")
+    organisasi = await db.get(Organisasi, 1)
+    organisasi.skala_triase = skala
+    organisasi.sop_triase = {
+        "protokol": protokol, "esi_zona_2": esi_zona_2, "ats_zona_2": ats_zona_2, "ats_zona_5": ats_zona_5,
+        "spo2_bawah": spo2_bawah, "gcs_bawah": gcs_bawah, "sla": {
+        "merah": sla_merah, "oranye": sla_oranye, "kuning": sla_kuning, "hijau": sla_hijau, "biru": sla_biru,
+    }}
+    return await simpan_master(db, request, user, organisasi, "update_triase")
+
+
 @router.post("/profil", dependencies=[Depends(verify_csrf)])
 async def ubah_profil(
     request: Request, profil: Annotated[Profil, Form()],

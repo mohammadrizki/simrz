@@ -136,6 +136,7 @@ if (document.getElementById('tabel-antrean')) {
     const { kunjungan_id, status, url } = event.detail;
     const pesan = {
       diperiksa: 'Pemeriksaan dimulai.',
+      dokter_pertama: 'Waktu pemeriksaan dokter pertama tercatat.',
       selesai: 'Kunjungan diselesaikan.',
       batal: 'Kunjungan dibatalkan.',
       emergensi: 'Kunjungan ditandai emergensi.',
@@ -183,6 +184,10 @@ if (document.getElementById('tabel-antrean')) {
   document.body.addEventListener('htmx:beforeSwap', (event) => {
     const tabel = event.detail.target;
     if (tabel.id !== 'tabel-antrean' || !event.detail.shouldSwap) return;
+    if (tabel.querySelector('[data-bento-triase]:not([hidden])')) {
+      event.detail.shouldSwap = false;
+      return;
+    }
     const langsung = event.detail.requestConfig?.triggeringEvent?.detail?.langsung;
     if (!langsung && (tabel.matches(':hover, :focus-within') || tabel.querySelector('[data-aksi-antrean].htmx-request'))) {
       event.detail.shouldSwap = false;
@@ -220,7 +225,7 @@ if (document.getElementById('tabel-antrean')) {
 
   setInterval(() => {
     const tabel = document.getElementById('tabel-antrean');
-    if (tabel && !document.hidden && !tabel.matches(':hover, :focus-within') && !document.querySelector('dialog[open]')) {
+    if (tabel && !tabel.querySelector('[data-bento-triase]:not([hidden])') && !document.hidden && !tabel.matches(':hover, :focus-within') && !document.querySelector('dialog[open]')) {
       window.htmx?.trigger(tabel, 'antrean:refresh');
     }
   }, 30_000);
