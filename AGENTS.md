@@ -33,6 +33,18 @@ SIMRZ is an Academic Health Facility Information System. Adopt **one workspace, 
 - Backend role, facility/unit and assignment-based authorization applies equally to lists, counts, detail, exports, refreshes and actions. UI filters are not security boundaries. Minimize patient data exposure and audit access/changes.
 - Follow existing architecture and Tailwind CSS/Preline theme conventions. Inspect existing code and migrations before implementation; preserve data and avoid speculative rewrites.
 
+## FastAPI-first implementation and performance
+
+- Exploit FastAPI as an ASGI, typed, API-first backend. Prefer a modular monolith with APIRouter modules organized by domain/capability, not by separate UI pages; keep the shared patient-flow query API and service layer independent of presentation.
+- Inspect existing stack, pinned versions and database driver first. Use async def with genuinely asynchronous I/O (database and external HTTP) where supported; keep synchronous blocking routes/dependencies synchronous or explicitly offload blocking work. Never block the event loop or blindly convert all code to async.
+- Use reusable typed dependencies (Depends/Annotated) for authentication, facility/assignment scope, capability guards, request-scoped database sessions and common validated filters. Enforce these consistently across API and server-rendered routes.
+- Use typed Pydantic request/query/response schemas and explicit response models to bound payloads and prevent accidental clinical-data exposure. Maintain OpenAPI contracts, consistent errors and backward compatibility. Preserve existing Tailwind/Preline frontend; API-first does not require a SPA.
+- Reuse pooled database connections and external HTTP clients with appropriate application lifespan management. Bound concurrency, timeouts, page size and pool capacity across ASGI workers. Avoid sharing mutable database sessions between concurrent tasks. Keep transactions short and atomic; enforce idempotency/concurrency safeguards for clinical state changes.
+- Provide a shared bounded patient-flow list endpoint with composable filters, stable pagination and optional lightweight counts; load detailed records separately. Use database-side filtering and aggregation instead of Python-side full-table scanning. Consider cursor pagination for large active lists only when warranted.
+- Keep slow reports, external integrations and CPU-heavy or durable jobs out of the request path using existing job infrastructure or a suitable worker when needed. In-process background tasks are not a durable clinical job queue. Use SSE/WebSocket only if operational demand justifies it and enforce authorization and reconnection semantics.
+- Test API contracts, capability toggles, cross-unit access boundaries, simultaneous status changes and transaction integrity. Use appropriate ASGI integration tests with lifespan and dependency overrides; measure p50/p95 latency, throughput, query counts, connection-pool pressure and errors against representative synthetic data before and after optimization. Tune worker count/pool sizes from measurement, not assumptions.
+- Consult official FastAPI documentation for the installed version (https://fastapi.tiangolo.com/), particularly concurrency, dependencies, response models and lifespan. Do not introduce microservices, a new frontend framework, a cache or new infrastructure merely to use FastAPI features.
+
 ## Acceptance criteria
 1. Switch and combine all enabled service filters on one workspace.
 2. A ward patient with lab and radiology orders appears in both service views, with correct ward/bed and independent statuses. Completing one order does not complete the other.
