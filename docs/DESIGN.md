@@ -74,7 +74,7 @@ SIMRZ memakai akun `doctor` dan `teacher` aktif sebagai sumber daftar dokter saa
 
 ### Tampilan IGD
 
-Menu **IGD** membuka **Antrean Pasien** dengan posisi IGD. Filter **Belum triase**, **Merah**, **Kuning**, dan **Hijau** memakai penilaian terakhir serta mempertahankan cakupan unit petugas. Pendaftaran dari tampilan IGD memilih Rawat Darurat saat unit IGD tersedia. Registrasi, triase, dan perubahan tahap memakai layanan dan transaksi yang sama dengan Antrean Pasien.
+Filter posisi **IGD** membuka tampilan IGD di **Antrean Pasien**. Tautan lama `/igd` mengarah ke tampilan yang sama. Filter **Belum triase**, **Merah**, **Kuning**, dan **Hijau** memakai penilaian terakhir serta mempertahankan cakupan unit petugas. Pendaftaran dari tampilan IGD memilih Rawat Darurat saat unit IGD tersedia. Registrasi, triase, dan perubahan tahap memakai layanan dan transaksi yang sama dengan Antrean Pasien.
 
 Administrator memilih **triase rutin 3 warna** atau **ESI/ATS 5 tingkat** di Master Fasilitas. Panduan IITT tersedia sebagai bagian opsional pada mode 3 warna. Pada mode 5 tingkat, pilihan petugas dan zona antrean disimpan terpisah. Zona ESI 2, ATS 2, dan ATS 5 mengikuti pengaturan fasilitas. Antrean ATS menghitung target menurut level tercatat (segera, 10, 30, 60, dan 120 menit). Penilaian lama mempertahankan level dan warna yang telah disimpan. [WHO IITT](https://www.who.int/tools/triage) · [ENA ESI](https://www.ena.org/education/emergency-nursing-triage-education-program/triage-portfolio) · [ACEM ATS](https://acem.org.au/Content-Sources/Advancing-Emergency-Medicine/Better-Outcomes-for-Patients/Triage)
 
@@ -114,7 +114,7 @@ Prototipe menunjukkan tahap registrasi, pemeriksaan, dan penyelesaian. Waktu di 
 
 ### Antrean Pasien lintas layanan
 
-Tabel Antrean Pasien menampilkan satu baris per pasien dalam cakupan akses petugas. Pasien tetap terpantau selama kunjungan aktif atau ada pekerjaan Laboratorium, Radiologi, atau Farmasi yang belum selesai, termasuk setelah kunjungan pengirim ditutup. Jika ada beberapa kunjungan, sistem menampilkan posisi utama aktif dan meletakkan kunjungan terkait di detail baris. Filter posisi dapat memilih layanan utama, unit atau bangsal tertentu, atau pekerjaan penunjang yang belum selesai. Filter Lab atau Radiologi menunjukkan pekerjaan penunjang yang terkait dengan pasien. Posisi utama, bangsal, dan tempat tidur tetap berasal dari kunjungan atau admisi yang tercatat. Bangsal bernama ICU dapat dipilih sebagai unit; jenis perawatan ICU tersendiri dan alur IGD masih menunggu implementasi. Filter lokasi tetap mengikuti fasilitas fisik.
+Tabel Antrean Pasien menampilkan satu baris per kunjungan dalam cakupan akses petugas. Kunjungan aktif dan kunjungan yang masih memiliki pekerjaan Laboratorium, Radiologi, atau Farmasi tetap terpantau. Filter posisi, unit, dan pekerjaan penunjang diterapkan pada kunjungan yang sama. Progres penunjang mengikuti kunjungan pemilik order, sementara kunjungan lain yang dapat diakses tetap tersedia melalui detail baris. Lokasi dan tempat tidur mengikuti kunjungan atau admisi terkait. Dalam posisi Rawat Inap, petugas dapat beralih antara admisi aktif dan riwayat admisi di tabel yang sama. Layar tempat tidur menampilkan inventaris dan status okupansi tanpa daftar pasien terpisah.
 
 ### Identitas pasien saat pendaftaran
 

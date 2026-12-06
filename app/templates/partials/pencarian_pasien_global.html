@@ -2,8 +2,8 @@
 {% set field_id = 'cari-pasien-antrean' if pencarian_antrean else 'global-patient-search' %}
 {% set hasil_id = 'pilihan-pasien' if pencarian_antrean else 'hasil-pencarian-header' %}
 <div id="{{ 'pencarian-antrean' if pencarian_antrean else 'search-wrapper' }}" class="workspace-search">
-  <label for="{{ field_id }}" class="sr-only">Cari No. RM / NIK / nama</label>
-  <input id="{{ field_id }}" type="search" name="q" autocomplete="off" placeholder="Cari No. RM / NIK / nama"
+  <label for="{{ field_id }}" class="sr-only">Cari No. RM / NIK / nama / telepon</label>
+  <input id="{{ field_id }}" type="search" name="q" maxlength="160" autocomplete="off" placeholder="Cari No. RM / NIK / nama / telepon"
     aria-keyshortcuts="Control+K Meta+K" aria-controls="{{ hasil_id }}"
     hx-get="/api/cari-pasien" hx-trigger="input changed delay:250ms, search" hx-sync="this:replace"
     {% if pencarian_antrean %}hx-vals='{"tampilan":"pilih"}' hx-params="q,tampilan"

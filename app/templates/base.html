@@ -18,8 +18,6 @@
 {% if klinis or loket %}{% set layanan = layanan + [('rawat_jalan', '/rawat-jalan', 'Antrean Pasien')] %}{% endif %}
 {% if loket %}{% set layanan = layanan + [('pendaftaran', '/pendaftaran', 'Pendaftaran')] %}{% endif %}
 {% if klinis or loket %}{% set layanan = layanan + [('poli', '/pasien', 'Pasien')] %}{% endif %}
-{% if klinis or loket %}{% set layanan = layanan + [('igd', '/igd', 'IGD')] %}{% endif %}
-{% if klinis or loket %}{% set layanan = layanan + [('rawat_inap', '/rawat-inap', 'Rawat Inap')] %}{% endif %}
 {% if role in ('admin', 'pharmacist') %}{% set layanan = layanan + [('farmasi', '/farmasi', 'Farmasi')] %}{% endif %}
 {% if role in ('admin', 'laboratorium') %}{% set layanan = layanan + [('laboratorium', '/penunjang/laboratorium', 'Laboratorium')] %}{% endif %}
 {% if role in ('admin', 'radiologi') %}{% set layanan = layanan + [('radiologi', '/penunjang/radiologi', 'Radiologi')] %}{% endif %}

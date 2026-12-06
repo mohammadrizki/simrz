@@ -73,7 +73,7 @@ async def theme_customizer_preview(request: Request, user: User = Depends(requir
         context={
             "preview_layout": True, "active_menu": "rawat_jalan",
             "preview_user": SimpleNamespace(role=Role.ADMIN, nama_lengkap="Akun Contoh", username="Akun Contoh"),
-            "antrean": rows, "jumlah_pasien": len(rows), "jumlah_terdaftar": 1, "jumlah_diperiksa": 0,
+            "antrean": rows, "jumlah_kunjungan": len(rows), "jumlah_terdaftar": 1, "jumlah_diperiksa": 0,
             "posisi_utama": rawat_jalan.POSISI_UTAMA, "posisi_penunjang": rawat_jalan.POSISI_PENUNJANG,
             "boleh_daftar": True, "boleh_periksa": True,
             "lokasi": [lokasi], "unit": [(poli, lokasi), (igd, lokasi)],

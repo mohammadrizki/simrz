@@ -37,7 +37,7 @@
     <div class="flex flex-wrap gap-2">
     <a href="/rawat-jalan?no_rm={{ pasien.no_rm|urlencode }}" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Daftarkan kunjungan</a>
     {% if boleh_admisi %}
-    <a href="/rawat-inap?no_rm={{ pasien.no_rm|urlencode }}#admisi" class="rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800">Admisi rawat inap</a>
+    <a href="/rawat-jalan?posisi=rawat_inap&amp;no_rm={{ pasien.no_rm|urlencode }}#panel-daftar-kunjungan" class="rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800">Admisi rawat inap</a>
     {% endif %}
     </div>
     {% endif %}

@@ -3,7 +3,7 @@
 {% block title %}Admisi rawat inap · SIMRZ{% endblock %}
 {% block content %}
 <div class="space-y-2">
-  <a href="/rawat-inap" class="text-sm font-medium text-teal-800 underline">Rawat Inap</a>
+  <a href="/rawat-jalan?posisi=rawat_inap" class="text-sm font-medium text-teal-800 underline">Rawat Inap</a>
   <h1 class="text-xl font-semibold">Admisi rawat inap</h1>
   <p class="text-sm"><a href="/pasien/{{ pasien.id }}#riwayat-rawat-inap" class="font-semibold text-teal-800 underline">{{ pasien.nama_lengkap }}</a> · {{ pasien.no_rm }}</p>
   {% if boleh_selesai %}

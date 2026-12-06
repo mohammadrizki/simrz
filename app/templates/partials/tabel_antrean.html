@@ -27,7 +27,7 @@
 </ol>
 {% endmacro %}
 
-{% macro url_antrean(path, tahap, kategori_triase=none, status_igd=operasional_igd) -%}
+{% macro url_antrean(path, tahap, kategori_triase=none, status_igd=operasional_igd, historis=riwayat_inap, sebelum=sebelum_inap) -%}
   {%- set parameter = {} -%}
   {%- if lokasi_id is not none -%}{%- set parameter = dict(parameter, lokasi_id=lokasi_id) -%}{%- endif -%}
   {%- if tahap -%}{%- set parameter = dict(parameter, tahap=tahap) -%}{%- endif -%}
@@ -36,12 +36,22 @@
   {%- if pekerjaan -%}{%- set parameter = dict(parameter, pekerjaan=pekerjaan) -%}{%- endif -%}
   {%- if kategori_triase -%}{%- set parameter = dict(parameter, triase=kategori_triase) -%}{%- endif -%}
   {%- if status_igd -%}{%- set parameter = dict(parameter, operasional_igd=status_igd) -%}{%- endif -%}
+  {%- if historis -%}{%- set parameter = dict(parameter, riwayat_inap='true') -%}{%- endif -%}
+  {%- if historis and sebelum -%}{%- set parameter = dict(parameter, sebelum_inap=sebelum) -%}{%- endif -%}
   {{- path -}}{% if parameter %}?{{ parameter|urlencode }}{% endif %}
 {%- endmacro %}
 
 <div id="tabel-antrean" class="conveyor overflow-hidden rounded-xl border border-ui-line bg-ui-content"
   hx-get="{{ url_antrean('/rawat-jalan/tabel', tahap, triase) }}"
   hx-trigger="antrean:refresh" hx-sync="this:replace" hx-swap="outerHTML">
+  {% if posisi == 'rawat_inap' and not pekerjaan and not tahap %}
+  <nav aria-label="Tampilan rawat inap" class="flex flex-wrap gap-4 border-b border-ui-line px-3 py-2 text-sm">
+    <a href="{{ url_antrean('/rawat-jalan', none, historis=false) }}" class="text-ui-on-selection underline"{% if not riwayat_inap %} aria-current="page"{% endif %}>Admisi aktif</a>
+    <a href="{{ url_antrean('/rawat-jalan', none, historis=true, sebelum=none) }}" class="text-ui-on-selection underline"{% if riwayat_inap %} aria-current="page"{% endif %}>Riwayat admisi</a>
+    {% if berikut_inap %}<a href="{{ url_antrean('/rawat-jalan', none, sebelum=berikut_inap) }}" class="text-ui-on-selection underline">Admisi lebih lama</a>{% endif %}
+    <a href="/rawat-inap/tempat-tidur" class="text-ui-on-selection underline">Tempat tidur</a>
+  </nav>
+  {% endif %}
   {% if posisi == 'igd' %}
   <nav aria-label="Filter operasional IGD" class="flex flex-wrap items-center gap-2 border-b border-ui-line px-3 py-2 text-sm">
     {% for key, label in [('belum_triase', 'Belum ditriase'), ('menunggu_dokter', 'Menunggu dokter'), ('mendekati_target', 'Mendekati target dokter'), ('lewat_target', 'Lewat target dokter')] %}
@@ -58,7 +68,7 @@
   <nav aria-label="Filter triase IGD" class="flex flex-wrap gap-2 border-b border-ui-line px-3 py-2 text-sm">
     <a href="{{ url_antrean('/rawat-jalan', tahap) }}"{% if not triase %} aria-current="page"{% endif %}
        class="rounded-lg px-3 py-2 font-medium {{ 'bg-ui-selection text-ui-on-selection' if not triase else 'text-ui-text hover:bg-ui-toolbar' }}">
-      Semua IGD · {{ jumlah_pasien }}
+      Semua IGD · {{ jumlah_kunjungan }}
     </a>
     {% for nilai, label in label_triase_antrean.items() %}
     <a href="{{ url_antrean('/rawat-jalan', tahap, nilai) }}"{% if triase == nilai %} aria-current="page"{% endif %}
@@ -70,7 +80,7 @@
   {% endif %}
   {% if posisi == 'rawat_jalan' or (not posisi and not unit_id and not pekerjaan) %}
   <nav aria-label="Tahap antrean" class="flex flex-wrap gap-2 border-b border-ui-line px-3 py-2 text-sm">
-    {% for nilai, label, jumlah in [(none, 'Semua terpantau', jumlah_pasien),
+    {% for nilai, label, jumlah in [(none, 'Semua terpantau', jumlah_kunjungan),
                                     ('terdaftar', 'Menunggu pemeriksaan', jumlah_terdaftar),
                                     ('diperiksa', 'Diperiksa', jumlah_diperiksa)] %}
     <a href="{{ url_antrean('/rawat-jalan', nilai) }}"{% if tahap == nilai %} aria-current="page"{% endif %}
@@ -83,7 +93,7 @@
   <div class="conveyor-scroll" tabindex="0" role="region" aria-labelledby="ringkasan-antrean">
     <table class="conveyor-table w-full text-left text-sm">
       <caption id="ringkasan-antrean" class="border-b border-ui-line px-3 py-3 text-left text-sm text-ui-text">
-        <strong>{{ antrean|length }} pasien ditampilkan</strong>
+        <strong>{{ antrean|length }} kunjungan ditampilkan</strong>
         {% if posisi == 'rawat_jalan' or (not posisi and not unit_id and not pekerjaan) %}
         <span class="mx-1 text-slate-400" aria-hidden="true">·</span>
         Rawat Jalan {{ jumlah_terdaftar }} menunggu, {{ jumlah_diperiksa }} diperiksa

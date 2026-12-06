@@ -1,11 +1,12 @@
 import json
+import re
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, literal, or_, select, update
 from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -542,7 +543,7 @@ async def cari_wilayah(
 @router.get("/api/cari-pasien", response_class=HTMLResponse)
 async def api_cari_pasien(
     request: Request,
-    q: str = "",
+    q: Annotated[str, Query(max_length=160)] = "",
     tampilan: Literal["pilih"] | None = None,
     user: User = Depends(rawat_jalan.ANTREAN),
     db: AsyncSession = Depends(get_db),
@@ -551,17 +552,42 @@ async def api_cari_pasien(
     if pilih and user.role not in (Role.REGISTRAR, Role.ADMIN):
         raise HTTPException(403, "Anda tidak dapat memilih pasien untuk pendaftaran.")
     keyword = q.strip()
+    # Keep spaced Indonesian phone numbers together before splitting ordinary keywords.
+    pola_telepon = r"(?<![\w-])(?:\+62|62|0(?=[1-9]))[(). -]*[0-9]{2,5}(?:[(). -]+[0-9]{2,5}){1,4}(?![0-9])"
+    teks = re.sub(pola_telepon, lambda cocok: re.sub(r"[^0-9+]", "", cocok[0]), keyword)
+    istilah = list(dict.fromkeys(
+        cocok[0].strip('"').strip() for cocok in re.finditer(r'"[^"]+"|[^\s"]+', teks)
+    ))
+    istilah = [kata for kata in istilah if kata]
     hasil = []
-    if keyword:
-        kriteria = [
-            Pasien.no_rm.icontains(keyword, autoescape=True),
-            Pasien.nama_lengkap.icontains(keyword, autoescape=True),
-            Pasien.nik.icontains(keyword, autoescape=True),
-        ]
+    if istilah:
+        telepon = Pasien.telepon
+        for pemisah in " +-.()/":
+            telepon = func.replace(telepon, pemisah, "")
+        telepon_nasional = case(
+            (telepon.startswith("62"), literal("0") + func.substr(telepon, 3)),
+            else_=telepon,
+        )
+        kriteria = []
+        for kata in istilah:
+            kolom = [
+                Pasien.no_rm.icontains(kata, autoescape=True),
+                Pasien.nama_lengkap.icontains(kata, autoescape=True),
+                Pasien.nik.icontains(kata, autoescape=True),
+            ]
+            if re.fullmatch(r"[+0-9 .()/\-]+", kata):
+                digit = re.sub(r"[^0-9]", "", kata)
+                if len(digit) >= 3:
+                    kolom.append(telepon.contains(digit))
+                    if digit.startswith("62") and len(digit) > 4:
+                        digit = "0" + digit[2:]
+                    kolom.append(telepon_nasional.contains(digit))
+            kriteria.append(or_(*kolom))
         hasil = (await db.scalars(
             select(Pasien)
-            .where(or_(*kriteria), cakupan.pasien_diizinkan(Pasien.id, user))
-            .order_by((Pasien.no_rm == keyword.upper()).desc(), Pasien.id.desc())
+            .where(*kriteria, cakupan.pasien_diizinkan(Pasien.id, user))
+            .order_by((Pasien.no_rm == keyword.upper()).desc(),
+                      (func.lower(Pasien.nama_lengkap) == keyword.lower()).desc(), Pasien.id.desc())
             .limit(8)
         )).all()
 

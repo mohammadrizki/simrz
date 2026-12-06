@@ -52,7 +52,7 @@
         <select id="layanan-pendaftaran" name="jenis" required class="rounded-lg border border-ui-control-line p-2">
           <option value="rawat_jalan"{% if 'rawat_jalan' not in jenis_unit_pendaftaran %} disabled{% endif %}>Rawat Jalan (AMB)</option>
           <option value="igd"{% if 'igd' not in jenis_unit_pendaftaran %} disabled{% elif posisi == 'igd' %} selected{% endif %}>Rawat Darurat (EMER)</option>
-          <option value="rawat_inap"{% if not tempat_inap %} disabled{% endif %}>Rawat Inap (IMP)</option>
+          <option value="rawat_inap"{% if not tempat_inap %} disabled{% elif posisi == 'rawat_inap' %} selected{% endif %}>Rawat Inap (IMP)</option>
           <option value="virtual"{% if 'rawat_jalan' not in jenis_unit_pendaftaran %} disabled{% endif %}>Virtual (VR)</option>
           <option value="home_health"{% if 'rawat_jalan' not in jenis_unit_pendaftaran %} disabled{% endif %}>Kunjungan Rumah (HH)</option>
         </select>
@@ -109,6 +109,7 @@
     {% if posisi %}{% set params = dict(params, posisi=posisi) %}{% endif %}
     {% if pekerjaan %}{% set params = dict(params, pekerjaan=pekerjaan) %}{% endif %}
     {% if triase %}{% set params = dict(params, triase=triase) %}{% endif %}
+    {% if riwayat_inap %}{% set params = dict(params, riwayat_inap='true') %}{% endif %}
     {% if operasional_igd %}{% set params = dict(params, operasional_igd=operasional_igd) %}{% endif %}
     <a href="/rawat-jalan{% if params %}?{{ params|urlencode }}{% endif %}" {% if lokasi_id is none %}aria-current="page"{% endif %} class="text-ui-on-selection">Semua lokasi</a>
     {% for item in lokasi %}

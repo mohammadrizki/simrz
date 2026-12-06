@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -39,48 +40,43 @@ def data_admisi(user: User):
     )
 
 
-@router.get("", response_class=HTMLResponse)
-async def bangsal(
-    request: Request, no_rm: Annotated[str, Query(max_length=20)] = "", riwayat: bool = False,
-    sebelum: Annotated[int | None, Query(gt=0)] = None,
-    user: User = Depends(akses), db: AsyncSession = Depends(get_db),
+@router.get("", response_class=RedirectResponse)
+async def pintasan_rawat_inap(
+    no_rm: Annotated[str, Query(max_length=20)] = "", riwayat: bool = False,
+    sebelum: Annotated[int | None, Query(gt=0)] = None, user: User = Depends(akses),
 ):
+    parameter = {"posisi": "rawat_inap"}
+    if no_rm:
+        parameter["no_rm"] = no_rm
+    if riwayat:
+        parameter["riwayat_inap"] = "true"
+        if sebelum:
+            parameter["sebelum_inap"] = str(sebelum)
+    return RedirectResponse("/rawat-jalan?" + urlencode(parameter), status_code=303)
+
+
+@router.get("/tempat-tidur", response_class=HTMLResponse)
+async def bangsal(request: Request, user: User = Depends(akses), db: AsyncSession = Depends(get_db)):
     wards = (await db.execute(
         select(UnitLayanan, Lokasi).join(Lokasi)
         .where(UnitLayanan.jenis == "rawat_inap", cakupan.unit_diizinkan(UnitLayanan.id, user))
         .order_by(Lokasi.nama, UnitLayanan.nama, UnitLayanan.id)
     )).all()
     lokasi = (await db.scalars(select(Lokasi).order_by(Lokasi.nama, Lokasi.id))).all() if user.role == Role.ADMIN else []
-    rows = []
-    available = []
-    berikut = None
-    if riwayat:
-        query = data_admisi(user).add_columns(Pasien).join(Pasien, Pasien.id == AdmisiRawatInap.pasien_id)
-        query = query.where(AdmisiRawatInap.selesai_at.is_not(None))
-        if sebelum is not None:
-            query = query.where(AdmisiRawatInap.kunjungan_id < sebelum)
-        rows = (await db.execute(query.order_by(AdmisiRawatInap.kunjungan_id.desc()).limit(51))).all()
-        berikut = rows[49].AdmisiRawatInap.kunjungan_id if len(rows) > 50 else None
-        rows = rows[:50]
-    elif wards:
-        rows = (await db.execute(
-            select(TempatTidur, UnitLayanan, Lokasi, AdmisiRawatInap, Kunjungan, Pasien)
-            .join(UnitLayanan, UnitLayanan.id == TempatTidur.unit_id)
-            .join(Lokasi, Lokasi.id == UnitLayanan.lokasi_id)
-            .outerjoin(AdmisiRawatInap, and_(AdmisiRawatInap.tempat_tidur_id == TempatTidur.id,
-                                             AdmisiRawatInap.selesai_at.is_(None)))
-            .outerjoin(Kunjungan, Kunjungan.id == AdmisiRawatInap.kunjungan_id)
-            .outerjoin(Pasien, Pasien.id == AdmisiRawatInap.pasien_id)
-            .where(TempatTidur.unit_id.in_([item.id for item, _ in wards]))
-            .order_by(Lokasi.nama, UnitLayanan.nama, TempatTidur.kode, TempatTidur.id)
-        )).all()
-        available = [row for row in rows if row.AdmisiRawatInap is None]
+    rows = (await db.execute(
+        select(TempatTidur, UnitLayanan, Lokasi, AdmisiRawatInap.kunjungan_id)
+        .join(UnitLayanan, UnitLayanan.id == TempatTidur.unit_id)
+        .join(Lokasi, Lokasi.id == UnitLayanan.lokasi_id)
+        .outerjoin(AdmisiRawatInap, and_(AdmisiRawatInap.tempat_tidur_id == TempatTidur.id,
+                                         AdmisiRawatInap.selesai_at.is_(None)))
+        .where(TempatTidur.unit_id.in_([item.id for item, _ in wards]))
+        .order_by(Lokasi.nama, UnitLayanan.nama, TempatTidur.kode, TempatTidur.id)
+    )).all() if wards else []
     return templates.TemplateResponse(
-        request=request, name="rawat_inap.html",
-        context={"active_menu": "rawat_inap", "rows": rows, "bangsal": wards, "lokasi": lokasi,
-                 "tersedia": available, "riwayat": riwayat, "berikut": berikut,
-                 "boleh_admisi": user.role in PERAN_ADMISI, "admin": user.role == Role.ADMIN,
-                 "no_rm": no_rm, "id_permintaan": uuid4()},
+        request=request, name="tempat_tidur.html",
+        context={"active_menu": "fasilitas", "rows": rows, "bangsal": wards, "lokasi": lokasi,
+                 "tersedia": sum(kunjungan_id is None for _, _, _, kunjungan_id in rows),
+                 "admin": user.role == Role.ADMIN},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -100,7 +96,7 @@ async def tambah_bangsal(
         raise HTTPException(409, "Kode unit sudah digunakan di lokasi ini.") from None
     await log(db, user, "create_ward", "unit_layanan", ward.id, ip=request.client.host if request.client else None)
     await db.commit()
-    return RedirectResponse("/rawat-inap#bangsal", status_code=303)
+    return RedirectResponse("/rawat-inap/tempat-tidur#bangsal", status_code=303)
 
 
 @router.post("/tempat-tidur", dependencies=[Depends(verify_csrf)])
@@ -119,7 +115,7 @@ async def tambah_tempat_tidur(
         raise HTTPException(409, "Kode tempat tidur sudah digunakan di bangsal ini.") from None
     await log(db, user, "create", "tempat_tidur", bed.id, ip=request.client.host if request.client else None)
     await db.commit()
-    return RedirectResponse("/rawat-inap#bangsal", status_code=303)
+    return RedirectResponse("/rawat-inap/tempat-tidur#bangsal", status_code=303)
 
 
 def respons_admisi(request: Request, visit: Kunjungan, *, langsung: bool):
