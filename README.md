@@ -2,9 +2,9 @@
 
 # SIMRZ
 
-SIMRZ is a patient-centered hospital information system for Indonesian healthcare facilities. It is built as a modular monolith with FastAPI and PostgreSQL.
+SIMRZ is a patient-centered hospital information system for Indonesian healthcare facilities. It is built as a modular monolith with FastAPI and PostgreSQL. Designed to be use in an academic hospital, it supports student-created medical records separate from original medical records. It also supports workplace-based assessments management.
 
-**Antrean Pasien** is the central workspace for tracking patients through registration, examination, diagnostics, pharmacy, and inpatient care. Staff can filter by care setting, ward, or pending service. Each patient workspace brings together visit history, clinical notes, orders, and results.
+**Antrean Pasien** or Patient Queue is the central workspace for tracking patients through registration, examination, diagnostics, pharmacy, and inpatient care. Staff can filter by care setting, ward, or pending service. Each patient workspace brings together visit history, clinical notes, orders, and results. It is built with a conveyor-belt supervision in mind. 
 
 > **Project status** · Development prototype (v0.1.0) for evaluation with synthetic data.
 
@@ -28,7 +28,22 @@ SIMRZ is a patient-centered hospital information system for Indonesian healthcar
 
 **Requirements** · Python 3.12+, uv, Node.js 20.19+ on the 20.x line or Node.js 22.12+, and PostgreSQL.
 
-Create a development database and a PostgreSQL role that owns it. Set `DATABASE_URL` and a random `SECRET_KEY` in `.env` before running the migration.
+Create a development database and a PostgreSQL role that owns it. For example in Debian you can use these commands to install and setup `simrz` database with `simrz` user.
+
+```bash
+# 1. Install PostgreSQL
+sudo apt update && sudo apt install postgresql postgresql-contrib
+
+# 2. Create the user and set a password (answer 'n' to all three role prompts)
+sudo -u postgres createuser --interactive --pwprompt simrz
+
+# 3. Create the database and assign the new user as owner
+sudo -u postgres createdb -O simrz simrz
+```
+
+*(Tip: To skip the three y/n prompts entirely on Debian or Arch, run `sudo -u postgres createuser -SDRP simrz` instead. This automatically sets Superuser=no, createDb=no, createRole=no, and prompts for the Password.)*
+
+Set `DATABASE_URL` and a random `SECRET_KEY` in `.env` before running the migration.
 
 ```bash
 git clone https://github.com/mohammadrizki/simrz.git
@@ -114,7 +129,7 @@ SIMRZ uses Argon2id password hashes, signed sessions, CSRF protection, and role-
 
 ## Architecture
 
-FastAPI serves the modules in one application. Async SQLAlchemy handles PostgreSQL access, and Alembic manages schema changes. The interface uses Jinja2, HTMX, Tailwind CSS, Preline, and Tiptap.
+[FastAPI](https://github.com/fastapi/fastapi) serves the modules in one application. Async SQLAlchemy handles PostgreSQL access, and Alembic manages schema changes. The interface uses [Jinja2](https://github.com/pallets/jinja), [HTMX](https://github.com/bigskysoftware/htmx), [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss), [Preline](https://github.com/htmlstreamofficial/preline), and [Tiptap](https://github.com/ueberdosis/tiptap).
 
 | Path | Contents |
 | --- | --- |
@@ -155,7 +170,7 @@ The local index uses administrative names and codes from Cahya DSN's [wilayah sn
 
 ## Inspiration and attribution
 
-SIMRZ is inspired by mLITE, basoro's lightweight, modular, fully web-based hospital information system. Its emphasis on simplicity and access through a browser helped shape SIMRZ's approach to hospital workflows. [mLITE by basoro](https://github.com/basoro/mlite.git)
+SIMRZ is inspired by [mLITE](https://github.com/basoro/mlite.git), Basoro's lightweight, modular, fully web-based hospital information system. Its emphasis on simplicity and access through a browser helped shape SIMRZ's approach to hospital workflows.
 
 For the workspace layout, SIMRZ draws on `hepatika-tailwind`, Mohammad Rizki's personal adaptation in his own fork of mLITE. SIMRZ implements its workflows in FastAPI and PostgreSQL. The repository review found no direct reuse of mLITE source code. Any future reuse will identify the reused files, their source, and the applicable license notices. [Design notes on the mLITE references](docs/DESIGN.md#2-alur-kunjungan-dan-pemetaan-mlite)
 
