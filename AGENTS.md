@@ -45,6 +45,14 @@ SIMRZ is an Academic Health Facility Information System. Adopt **one workspace, 
 - Test API contracts, capability toggles, cross-unit access boundaries, simultaneous status changes and transaction integrity. Use appropriate ASGI integration tests with lifespan and dependency overrides; measure p50/p95 latency, throughput, query counts, connection-pool pressure and errors against representative synthetic data before and after optimization. Tune worker count/pool sizes from measurement, not assumptions.
 - Consult official FastAPI documentation for the installed version (https://fastapi.tiangolo.com/), particularly concurrency, dependencies, response models and lifespan. Do not introduce microservices, a new frontend framework, a cache or new infrastructure merely to use FastAPI features.
 
+## Simplicity-first infrastructure and caching
+
+- Keep SIMRZ simple and efficient: prefer the existing modular monolith, FastAPI and PostgreSQL. PostgreSQL is authoritative for clinical and operational state. Optimize queries, indexes, connection pools, bounded responses and static assets before adding infrastructure.
+- Redis/Valkey is optional, not a deployment prerequisite. Introduce shared caching, message brokers or distributed coordination only for a demonstrated operational need and measured benefit; prefer Valkey if a compatible shared cache is later needed. Do not build speculative abstractions or add dependencies prematurely.
+- If caching becomes necessary, prioritize stable reference data and configuration, with explicit invalidation, bounded TTLs and facility/access scoping. Do not rely on cached patient flow, bed occupancy, results, clinical status or authorization as authoritative state. Account for per-worker cache isolation; permission and capability changes must remain correctly enforced.
+- For optional pure caching, fail safely back to the database on cache unavailability. Do not treat a cache as durable clinical job storage. Document any dependency introduced, its operational cost, failure behavior and measured benefit.
+- Prefer the simplest implementation that meets correctness, security and measured performance requirements. Avoid premature distributed systems, read models, asynchronous jobs or real-time infrastructure.
+
 ## Acceptance criteria
 1. Switch and combine all enabled service filters on one workspace.
 2. A ward patient with lab and radiology orders appears in both service views, with correct ward/bed and independent statuses. Completing one order does not complete the other.
