@@ -20,14 +20,20 @@
     </select>
   </label>
   {% endif %}
-  <label class="grid min-w-0 gap-1 font-medium">Pekerjaan aktif
-    <select name="pekerjaan" class="max-w-full rounded-lg border border-ui-control-line p-2">
-      <option value="">Semua pasien</option>
+  {% if posisi_penunjang %}
+  <fieldset class="col-span-2 min-w-0">
+    <legend class="font-medium">Pekerjaan aktif</legend>
+    <p class="text-ui-muted">Kunjungan harus cocok dengan semua pilihan.</p>
+    <div class="flex flex-wrap gap-x-3 gap-y-2 py-2">
       {% for key, label in posisi_penunjang.items() %}
-      <option value="{{ key }}"{% if pekerjaan == key %} selected{% endif %}>{{ label }}</option>
+      <label class="inline-flex items-center gap-1.5">
+        <input type="checkbox" name="pekerjaan" value="{{ key }}"{% if key in filter_pekerjaan|default(()) %} checked{% endif %}>
+        {{ label }}
+      </label>
       {% endfor %}
-    </select>
-  </label>
+    </div>
+  </fieldset>
+  {% endif %}
   <button class="rounded-lg border border-ui-control-line px-3 py-2 font-medium hover:bg-ui-toolbar">Terapkan</button>
   {% if posisi or unit_id or pekerjaan or tahap or lokasi_id is not none %}
   <a href="/rawat-jalan" class="px-2 py-2 font-medium text-ui-on-selection underline">Reset filter</a>

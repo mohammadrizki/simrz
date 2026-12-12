@@ -158,10 +158,3 @@ async def konfigurasi(db):
     if organisasi and organisasi.skala_triase == 5:
         return (*WARNA, "putih", "hitam"), sop
     return WARNA_IITT, {"sla": sop.get("sla", {})}
-
-
-
-def urutan(baris):
-    if baris["prioritas"]:
-        return PRIORITAS.get(baris["prioritas"], -1)
-    return PRIORITAS["merah"] if baris["emergensi"] else 0

@@ -27,7 +27,7 @@
 </ol>
 {% endmacro %}
 
-{% macro url_antrean(path, tahap, kategori_triase=none, status_igd=operasional_igd, historis=riwayat_inap, sebelum=sebelum_inap) -%}
+{% macro url_antrean(path, tahap, kategori_triase=none, status_igd=operasional_igd, historis=riwayat_inap, sebelum=sebelum_inap, halaman=1) -%}
   {%- set parameter = {} -%}
   {%- if lokasi_id is not none -%}{%- set parameter = dict(parameter, lokasi_id=lokasi_id) -%}{%- endif -%}
   {%- if tahap -%}{%- set parameter = dict(parameter, tahap=tahap) -%}{%- endif -%}
@@ -38,12 +38,16 @@
   {%- if status_igd -%}{%- set parameter = dict(parameter, operasional_igd=status_igd) -%}{%- endif -%}
   {%- if historis -%}{%- set parameter = dict(parameter, riwayat_inap='true') -%}{%- endif -%}
   {%- if historis and sebelum -%}{%- set parameter = dict(parameter, sebelum_inap=sebelum) -%}{%- endif -%}
+  {%- if not historis and halaman > 1 -%}{%- set parameter = dict(parameter, halaman=halaman) -%}{%- endif -%}
   {{- path -}}{% if parameter %}?{{ parameter|urlencode }}{% endif %}
 {%- endmacro %}
 
 <div id="tabel-antrean" class="conveyor overflow-hidden rounded-xl border border-ui-line bg-ui-content"
-  hx-get="{{ url_antrean('/rawat-jalan/tabel', tahap, triase) }}"
+  hx-get="{{ url_antrean('/rawat-jalan/tabel', tahap, triase, halaman=halaman|default(1)) }}"
   hx-trigger="antrean:refresh" hx-sync="this:replace" hx-swap="outerHTML">
+  {% if pekerjaan_tidak_tersedia %}
+  <p class="border-b border-ui-line px-3 py-2 text-sm text-ui-muted">Tidak ada lokasi dalam cakupan ini yang mengaktifkan semua layanan yang dipilih.</p>
+  {% endif %}
   {% if posisi == 'rawat_inap' and not pekerjaan and not tahap %}
   <nav aria-label="Tampilan rawat inap" class="flex flex-wrap gap-4 border-b border-ui-line px-3 py-2 text-sm">
     <a href="{{ url_antrean('/rawat-jalan', none, historis=false) }}" class="text-ui-on-selection underline"{% if not riwayat_inap %} aria-current="page"{% endif %}>Admisi aktif</a>
@@ -291,4 +295,31 @@
       </tbody>
     </table>
   </div>
+  {% if total_halaman|default(1) > 1 %}
+  {% macro nomor_halaman(nomor) -%}
+    {%- if nomor == halaman -%}
+    <span aria-current="page" aria-label="Halaman {{ nomor }}" class="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg bg-ui-selection px-2 font-semibold text-ui-on-selection">{{ nomor }}</span>
+    {%- else -%}
+    <a aria-label="Halaman {{ nomor }}" class="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg px-2 text-ui-on-selection hover:bg-ui-toolbar" href="{{ url_antrean('/rawat-jalan', tahap, triase, halaman=nomor) }}">{{ nomor }}</a>
+    {%- endif -%}
+  {%- endmacro %}
+  {% set awal = [2, halaman - 2]|max %}
+  {% set akhir = [total_halaman - 1, halaman + 2]|min %}
+  <nav aria-label="Halaman antrean" class="flex flex-wrap items-center gap-4 border-t border-ui-line px-3 py-2 text-sm">
+    <span class="sr-only">Halaman {{ halaman }} dari {{ total_halaman }}</span>
+    {% if halaman > 1 %}
+    <a class="text-ui-on-selection underline" href="{{ url_antrean('/rawat-jalan', tahap, triase, halaman=halaman - 1) }}">Sebelumnya</a>
+    {% endif %}
+    <div class="flex flex-wrap items-center gap-1">
+      {{ nomor_halaman(1) }}
+      {% if awal > 2 %}<span aria-hidden="true" class="px-1">…</span>{% endif %}
+      {% for nomor in range(awal, akhir + 1) %}{{ nomor_halaman(nomor) }}{% endfor %}
+      {% if akhir < total_halaman - 1 %}<span aria-hidden="true" class="px-1">…</span>{% endif %}
+      {{ nomor_halaman(total_halaman) }}
+    </div>
+    {% if halaman < total_halaman %}
+    <a class="text-ui-on-selection underline" href="{{ url_antrean('/rawat-jalan', tahap, triase, halaman=halaman + 1) }}">Berikutnya</a>
+    {% endif %}
+  </nav>
+  {% endif %}
 </div>

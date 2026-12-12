@@ -98,7 +98,7 @@ async def buat_permintaan(
     kunjungan = await kunci_kunjungan_penunjang(db, user, kunjungan_id)
     if kunjungan.status != "diperiksa":
         raise HTTPException(409, "Mulai pemeriksaan sebelum membuat permintaan penunjang.")
-    aktif = await layanan_lokasi(db, kunjungan.lokasi_id)
+    aktif = await layanan_lokasi(db, kunjungan.lokasi_id, pesanan_baru=True)
     if not aktif[jenis]:
         raise HTTPException(409, "Layanan ini nonaktif untuk permintaan baru di lokasi kunjungan.")
     pasien_id = kunjungan.pasien_id
@@ -171,7 +171,7 @@ async def kirim_penunjang_soap(
     else:
         if kunjungan.status != "diperiksa":
             raise HTTPException(409, "Permintaan penunjang hanya dapat dikirim saat kunjungan diperiksa.")
-        aktif = await layanan_lokasi(db, kunjungan.lokasi_id)
+        aktif = await layanan_lokasi(db, kunjungan.lokasi_id, pesanan_baru=True)
         if any(not aktif[item.jenis] for item in kiriman.item):
             raise HTTPException(409, "Sebagian layanan nonaktif untuk permintaan baru di lokasi kunjungan.")
         orders = []

@@ -1215,6 +1215,7 @@ def test_antrean_targets_prioritize_overdue_visits_within_filters(env, monkeypat
     from datetime import UTC, datetime
 
     from app.database import settings
+    from app.routers import rawat_jalan
 
     monkeypatch.setattr(settings, "target_menunggu_menit", 30)
     monkeypatch.setattr(settings, "target_diperiksa_menit", 45)
@@ -1246,7 +1247,19 @@ def test_antrean_targets_prioritize_overdue_visits_within_filters(env, monkeypat
     inspected = c.get(f"{base}&tahap=diperiksa").text
     assert first_row in inspected and second_row not in inspected and "Lewat target" not in inspected
 
+    monkeypatch.setattr(rawat_jalan, "UKURAN_HALAMAN_ANTREAN", 1)
+    outpatient = f"{base}&posisi=rawat_jalan"
+    page_one = c.get(outpatient).text
+    assert second_row in page_one and first_row not in page_one
+    assert "Halaman 1 dari 2" in page_one
+    page_two = c.get(f"{outpatient}&halaman=2").text
+    assert first_row in page_two and second_row not in page_two
+    inspected = c.get(f"{outpatient}&tahap=diperiksa&halaman=2").text
+    assert first_row in inspected and second_row not in inspected
+    assert "Halaman 2 dari 2" not in inspected
+
     monkeypatch.setattr(settings, "target_menunggu_menit", None)
+    monkeypatch.setattr(rawat_jalan, "UKURAN_HALAMAN_ANTREAN", 50)
     unconfigured = c.get(base).text
     assert unconfigured.index(first_row) < unconfigured.index(second_row)
     assert "Lewat target" not in unconfigured
@@ -1256,6 +1269,7 @@ def test_emergency_marker_precedes_overdue_visits_and_is_audited(env, monkeypatc
     from datetime import UTC, datetime
 
     from app.database import settings
+    from app.routers import rawat_jalan
 
     monkeypatch.setattr(settings, "target_menunggu_menit", 30)
 
@@ -1299,7 +1313,6 @@ def test_emergency_marker_precedes_overdue_visits_and_is_audited(env, monkeypatc
     ).order_by(AuditLog.id))
     assert [e.aksi for e in events] == ["emergensi", "emergensi_dicabut"]
 
-
     # Existing outpatient assessments remain stored but never surface in the outpatient workflow.
     async def seed_legacy_triage():
         async with env["Session"]() as db:
@@ -1319,6 +1332,99 @@ def test_emergency_marker_precedes_overdue_visits_and_is_audited(env, monkeypatc
     detail = clinician.get(f"/pasien/{env['p2']}?kunjungan_id={newer}").text
     assert 'id="triase"' not in detail and "Triase lama" not in detail
     assert len(db_rows(env, select(Triase))) == 1
+
+    async def seed_triage():
+        async with env["Session"]() as db:
+            visit = Kunjungan(pasien_id=env["p2"], lokasi_id=env["lokasi"], jenis="igd",
+                              masuk_at=datetime.now(UTC) - timedelta(minutes=5))
+            db.add(visit)
+            await db.flush()
+            actor = await db.scalar(select(User.id).where(User.username == "dosen"))
+            db.add(Triase(kunjungan_id=visit.id, petugas_id=actor, prioritas="merah",
+                          catatan="Triase uji", asesmen={"ats": 1}))
+            await db.commit()
+            return visit.id
+
+    triage_id = asyncio.run(seed_triage())
+    triage_row = f'id="antrean-kunjungan-{triage_id}"'
+    with monkeypatch.context() as pagination:
+        pagination.setattr(rawat_jalan, "UKURAN_HALAMAN_ANTREAN", 1)
+        first_page = clinician.get("/rawat-jalan/tabel").text
+        assert triage_row in first_page and old_row not in first_page
+        second_page = clinician.get("/rawat-jalan/tabel?halaman=2").text
+        assert old_row in second_page and triage_row not in second_page
+        assert "Halaman 2 dari 3" in second_page
+        assert re.search(r'<a aria-label="Halaman 1"[^>]*href="/rawat-jalan">1</a>', second_page)
+        assert '<span aria-current="page" aria-label="Halaman 2"' in second_page
+        assert re.search(r'<a aria-label="Halaman 3"[^>]*href="/rawat-jalan\?halaman=3">3</a>', second_page)
+
+        async def seed_untriaged():
+            async with env["Session"]() as db:
+                visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"], jenis="igd", emergensi=True,
+                                  masuk_at=datetime.now(UTC) - timedelta(hours=2))
+                db.add(visit)
+                await db.commit()
+                return f'id="antrean-kunjungan-{visit.id}"'
+
+        untriaged_row = asyncio.run(seed_untriaged())
+        combined = clinician.get("/rawat-jalan/tabel").text
+        assert triage_row in combined and untriaged_row not in combined
+        igd = "/rawat-jalan/tabel?posisi=igd"
+        assert triage_row in clinician.get(igd).text
+        igd_second = clinician.get(f"{igd}&halaman=2").text
+        assert untriaged_row in igd_second and triage_row not in igd_second
+        assert "Halaman 2 dari 2" in igd_second
+        assert re.search(r'data-ringkasan-igd="menunggu_dokter"[^>]*>1</span>', igd_second)
+        filtered = clinician.get(f"{igd}&triase=belum&operasional_igd=belum_triase&halaman=2").text
+        assert untriaged_row in filtered and triage_row not in filtered
+        assert "Halaman 2 dari 2" not in filtered
+
+        async def record_doctor_response():
+            async with env["Session"]() as db:
+                visit = await db.get(Kunjungan, triage_id)
+                visit.dokter_melihat_at = datetime.now(UTC)
+                await db.commit()
+
+        asyncio.run(record_doctor_response())
+        for url in ("/rawat-jalan/tabel", igd):
+            first = clinician.get(url).text
+            assert untriaged_row in first and triage_row not in first
+
+
+def test_igd_orders_each_triage_color_by_overdue_status_before_arrival(env, monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.routers import rawat_jalan
+
+    async def seed_triage():
+        async with env["Session"]() as db:
+            actor = await db.scalar(select(User.id).where(User.username == "dosen"))
+            now = datetime.now(UTC)
+            expected = []
+            for color in ("merah", "kuning", "hijau"):
+                for ats, elapsed in ((2, 15), (4, 25)):
+                    patient = Pasien(no_rm=f"TRIASE-{color}-{ats}", nama_lengkap="Pasien sintetis")
+                    db.add(patient)
+                    await db.flush()
+                    visit = Kunjungan(pasien_id=patient.id, lokasi_id=env["lokasi"], jenis="igd",
+                                      masuk_at=now - timedelta(minutes=elapsed))
+                    db.add(visit)
+                    await db.flush()
+                    db.add(Triase(kunjungan_id=visit.id, petugas_id=actor, prioritas=color,
+                                  catatan="Triase uji", asesmen={"ats": ats}))
+                    expected.append(f'id="antrean-kunjungan-{visit.id}"')
+            await db.commit()
+            return expected
+
+    expected = asyncio.run(seed_triage())
+    monkeypatch.setattr(rawat_jalan, "UKURAN_HALAMAN_ANTREAN", 2)
+    clinician = client()
+    login(clinician, "dosen")
+    for params in ({}, {"posisi": "igd"}):
+        for page in range(1, 4):
+            response = clinician.get("/rawat-jalan/tabel", params={**params, "halaman": page})
+            assert response.status_code == 200
+            assert re.findall(r'id="antrean-kunjungan-\d+"', response.text) == expected[(page - 1) * 2:page * 2]
 
 
 def test_registration_requires_nik_or_documented_referral(env):
@@ -2194,7 +2300,7 @@ def test_order_soap_igd_tetap_terpantau_setelah_kunjungan_selesai(env, monkeypat
     assert dokter.post(order_url, json={**pemeriksaan, "id_permintaan": str(uuid4())}, headers=headers).status_code == 409
 
 
-def test_profil_fasilitas_gates_new_orders_by_location_and_preserves_existing_work(env):
+def test_profil_fasilitas_gates_new_orders_by_location_and_preserves_existing_work(env, monkeypatch):
     from uuid import uuid4
 
     async def seed():
@@ -2226,6 +2332,19 @@ def test_profil_fasilitas_gates_new_orders_by_location_and_preserves_existing_wo
     assert doctor.post(pertama, data=order).status_code == 303
     existing, = db_rows(env, select(PermintaanPenunjang))
     assert doctor.post("/fasilitas/profil", data={"csrf_token": doctor_token, "profil": "praktik_mandiri"}).status_code == 403
+    ubah_profil = {"csrf_token": token, "profil": "praktik_mandiri"}
+    diblokir = admin.post("/fasilitas/profil", data=ubah_profil)
+    assert diblokir.status_code == 409 and "Laboratorium masih memiliki pekerjaan aktif" in diblokir.text
+    lokasi_url = f"/fasilitas/lokasi/{env['lokasi']}/layanan"
+    assert admin.post(lokasi_url, data={
+        "csrf_token": token, "laboratorium": "nonaktif", "radiologi": "bawaan", "farmasi": "bawaan",
+    }).status_code == 409
+    status_url = f"/penunjang/laboratorium/{existing.id}/status"
+    assert admin.post(status_url, data={"csrf_token": token, "status": "diproses"}).status_code == 303
+    assert admin.post("/fasilitas/profil", data=ubah_profil).status_code == 409
+    assert admin.post(status_url, data={
+        "csrf_token": token, "status": "selesai", "hasil": "Hasil sintetis",
+    }).status_code == 303
     assert admin.post("/fasilitas/profil", data={"csrf_token": token, "profil": "praktik_mandiri"}).status_code == 303
     assert "Profil fasilitas" in admin.get("/fasilitas").text
     assert doctor.post(pertama, data=order).status_code == 409
@@ -2243,12 +2362,51 @@ def test_profil_fasilitas_gates_new_orders_by_location_and_preserves_existing_wo
     assert doctor.post(pertama, data=order).status_code == 409
     second_html = doctor.get(f"/pasien/{env['p2']}?kunjungan_id={second_visit}").text
     assert 'data-jenis="laboratorium"' in second_html and 'data-jenis="radiologi"' not in second_html
-    assert admin.post(f"/penunjang/laboratorium/{existing.id}/status",
-                      data={"csrf_token": token, "status": "diproses"}).status_code == 303
     assert admin.post("/fasilitas/profil", data={"csrf_token": token, "profil": "klinik"}).status_code == 303
     assert doctor.post(f"/farmasi/kunjungan/{first_visit}/resep", data=resep).status_code == 303
+    diblokir = admin.post(lokasi_url, data={
+        "csrf_token": token, "laboratorium": "bawaan", "radiologi": "bawaan", "farmasi": "nonaktif",
+    })
+    assert diblokir.status_code == 409 and "Farmasi masih memiliki pekerjaan aktif" in diblokir.text
     html = doctor.get(workspace).text
     assert 'id="tray-resep-soap"' in html and 'id="tray-penunjang-soap"' not in html
+
+    utama = doctor.get("/rawat-jalan", params={"unit_id": env["unit"]}).text
+    assert 'name="pekerjaan" value="farmasi"' in utama
+    assert 'name="pekerjaan" value="laboratorium"' not in utama
+    other = doctor.get("/rawat-jalan", params={"lokasi_id": second}).text
+    assert 'name="pekerjaan" value="laboratorium"' in other
+    assert 'name="pekerjaan" value="radiologi"' not in other
+
+    async def seed_legacy_order():
+        async with env["Session"]() as db:
+            clinician = await db.scalar(select(User.id).where(User.username == "dokter"))
+            db.add(PermintaanPenunjang(
+                kunjungan_id=first_visit, peminta_id=clinician, jenis="laboratorium",
+                pemeriksaan="Pemeriksaan lama yang masih menunggu",
+            ))
+            await db.commit()
+            return clinician
+
+    clinician = asyncio.run(seed_legacy_order())
+    assert "Pemeriksaan lama yang masih menunggu" in doctor.get(workspace).text
+    path = "/rawat-jalan/tabel"
+    lab = doctor.get(path, params={"pekerjaan": "laboratorium"}).text
+    assert f'id="antrean-kunjungan-{first_visit}"' not in lab
+    assert f'id="antrean-kunjungan-{second_visit}"' in lab
+    unavailable = doctor.get(path, params={"unit_id": env["unit"], "pekerjaan": "laboratorium"}).text
+    assert "Tidak ada lokasi dalam cakupan ini" in unavailable
+    assert f'id="antrean-kunjungan-{first_visit}"' not in unavailable
+
+    from app.database import settings
+
+    monkeypatch.setattr(settings, "batasi_akses_unit", True)
+    assert admin.post("/fasilitas/akses-unit", data={
+        "csrf_token": token, "user_id": clinician, "unit_id": env["unit"], "aktif": "true",
+    }).status_code == 303
+    scoped = doctor.get("/rawat-jalan").text
+    assert 'name="pekerjaan" value="farmasi"' in scoped
+    assert 'name="pekerjaan" value="laboratorium"' not in scoped
 
 
 def test_mahasiswa_soap_latihan_versions_and_requires_exact_placement(env, monkeypatch):
@@ -2683,6 +2841,7 @@ def test_antrean_pasien_unifies_wards_and_parallel_services(env, monkeypatch):
 
     from app.database import settings
     from app.models import AdmisiRawatInap, TempatTidur
+    from app.routers import rawat_jalan
 
     async def seed():
         async with env["Session"]() as db:
@@ -2726,9 +2885,20 @@ def test_antrean_pasien_unifies_wards_and_parallel_services(env, monkeypatch):
     assert "Penunjang berlangsung" in all_rows
     assert "Laboratorium · 1 menunggu" in all_rows
     assert "Radiologi · 1 menunggu" in all_rows
+    with monkeypatch.context() as pagination:
+        pagination.setattr(rawat_jalan, "UKURAN_HALAMAN_ANTREAN", 1)
+        first_page = admin.get(path).text
+        assert first_page.count('class="conveyor-row"') == 1
+        assert 'href="/rawat-jalan?halaman=2"' in first_page
+        second_page = admin.get(path, params={"halaman": 2}).text
+        assert second_page.count('class="conveyor-row"') == 1
+        assert 'hx-get="/rawat-jalan/tabel?halaman=2"' in second_page
+        assert "Halaman 2 dari 3" in second_page
+        assert admin.get(path, params={"halaman": 0}).status_code == 422
     lab = admin.get(f"{path}?posisi=laboratorium").text
     assert f'id="antrean-kunjungan-{prior}"' in lab
     assert f'id="antrean-kunjungan-{admit}"' not in lab and f'id="antrean-kunjungan-{radiology}"' not in lab
+    assert f'href="/rawat-inap/admisi/{admit}"' in lab
     assert 'hx-get="/rawat-jalan/tabel?pekerjaan=laboratorium"' in lab
     assert "Penunjang berlangsung" in lab and "Laboratorium · 1 menunggu" in lab
     combined = admin.get(path, params={"posisi": "rawat_inap", "unit_id": ward, "pekerjaan": "laboratorium"})
@@ -2772,6 +2942,17 @@ def test_antrean_pasien_unifies_wards_and_parallel_services(env, monkeypatch):
         rows = teacher.get(path, params={"posisi": "rawat_inap", "unit_id": ward, "pekerjaan": jenis}).text
         assert f'id="antrean-kunjungan-{admit}"' in rows and "1 kunjungan ditampilkan" in rows
         assert "ICU-01" in rows and "Laboratorium · 1 menunggu" in rows and "Radiologi · 1 menunggu" in rows
+    both_services = {
+        "posisi": "rawat_inap", "unit_id": ward, "lokasi_id": env["lokasi"],
+        "pekerjaan": ["laboratorium", "radiologi"],
+    }
+    combined_url = teacher.get("/rawat-jalan", params=both_services)
+    assert combined_url.status_code == 200
+    assert 'name="pekerjaan" value="laboratorium" checked' in combined_url.text
+    assert 'name="pekerjaan" value="radiologi" checked' in combined_url.text
+    assert f'id="antrean-kunjungan-{admit}"' in combined_url.text
+    assert "pekerjaan=laboratorium%2Cradiologi" in combined_url.text
+    assert teacher.get(path, params={"pekerjaan": ["laboratorium", "invalid"]}).status_code == 422
     lab_inap, = db_rows(env, select(PermintaanPenunjang).where(
         PermintaanPenunjang.kunjungan_id == admit, PermintaanPenunjang.jenis == "laboratorium",
     ))
@@ -2780,6 +2961,30 @@ def test_antrean_pasien_unifies_wards_and_parallel_services(env, monkeypatch):
     assert admin.post(status_lab, data={"csrf_token": token, "status": "selesai", "hasil": "Selesai sintetis"}).status_code == 303
     assert f'id="antrean-kunjungan-{admit}"' not in teacher.get(path, params={"pekerjaan": "laboratorium"}).text
     assert f'id="antrean-kunjungan-{admit}"' in teacher.get(path, params={"pekerjaan": "radiologi"}).text
+    assert f'id="antrean-kunjungan-{admit}"' not in teacher.get(path, params=both_services).text
+
+    async def tambah_admisi_emergensi():
+        async with env["Session"]() as db:
+            bed = TempatTidur(unit_id=ward, kode="ICU-02")
+            urgent = Kunjungan(pasien_id=env["p2"], lokasi_id=env["lokasi"], unit_layanan_id=ward,
+                               poli="ICU Uji", jenis="rawat_inap", status="diperiksa", emergensi=True)
+            db.add_all([bed, urgent])
+            await db.flush()
+            db.add(AdmisiRawatInap(kunjungan_id=urgent.id, pasien_id=urgent.pasien_id, tempat_tidur_id=bed.id))
+            await db.commit()
+            return urgent.id
+
+    urgent = asyncio.run(tambah_admisi_emergensi())
+    monkeypatch.setattr(rawat_jalan, "UKURAN_HALAMAN_ANTREAN", 1)
+    params = {"posisi": "rawat_inap", "unit_id": ward}
+    first_page = teacher.get(path, params=params).text
+    assert f'id="antrean-kunjungan-{urgent}"' in first_page
+    assert f'id="antrean-kunjungan-{admit}"' not in first_page
+    assert "Halaman 1 dari 2" in first_page
+    second_page = teacher.get(path, params={**params, "halaman": 2}).text
+    assert f'id="antrean-kunjungan-{admit}"' in second_page and "ICU-01" in second_page
+    assert f'id="antrean-kunjungan-{urgent}"' not in second_page
+    assert "Halaman 2 dari 2" in second_page
 
 
 def test_pindah_bed_updates_conveyor_and_keeps_admission_history(env, monkeypatch):

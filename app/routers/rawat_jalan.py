@@ -7,13 +7,14 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from sqlalchemy import case, func, literal, or_, select, update
+from pydantic import StringConstraints
+from sqlalchemy import DateTime, and_, case, extract, func, literal, or_, select, true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_user, verify_csrf
 from app.database import get_db, settings
-from app.models import AdmisiRawatInap, KatalogICD, Kunjungan, Lokasi, Pasien, Penjamin, PenempatanDokter, PerpindahanRawatInap, PermintaanPenunjang, Resep, Role, TempatTidur, Triase, UnitLayanan, User
+from app.models import AdmisiRawatInap, KatalogICD, Kunjungan, Lokasi, Organisasi, Pasien, Penjamin, PenempatanDokter, PerpindahanRawatInap, PermintaanPenunjang, Resep, Role, TempatTidur, Triase, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.routers import rawat_inap
 from app.services import cakupan_petugas as cakupan
@@ -24,6 +25,7 @@ from app.services.kunjungan import (
 from app.services.fasilitas import dokter_aktif_per_unit
 from app.services import triase as layanan_triase
 from app.services.katalog_icd import saran_keluhan
+from app.services.profil_fasilitas import LAYANAN_OPSIONAL, layanan_efektif
 from app.services.workflow import log
 from app.templating import templates
 
@@ -37,33 +39,42 @@ PrioritasTriase = Literal["merah", "oranye", "kuning", "hijau", "biru", "putih",
 FilterTriase = Literal["belum", "merah", "oranye", "kuning", "hijau", "biru", "putih", "hitam"]
 FilterOperasionalIGD = Literal["belum_triase", "menunggu_dokter", "mendekati_target", "lewat_target"]
 AMBANG_MENDEKATI_TARGET_IGD_MENIT = 5
+UKURAN_HALAMAN_ANTREAN = 50
 LABEL_TRIASE_ANTREAN = {
     "belum": "Belum triase", "merah": "Merah", "oranye": "Oranye", "kuning": "Kuning",
     "hijau": "Hijau", "biru": "Biru", "putih": "Putih", "hitam": "Hitam",
 }
 POSISI_UTAMA = {"igd": "IGD", "rawat_jalan": "Rawat Jalan", "rawat_inap": "Rawat Inap"}
-POSISI_PENUNJANG = {"laboratorium": "Laboratorium", "radiologi": "Radiologi", "farmasi": "Farmasi"}
-STATUS_PENUNJANG_AKTIF = {
-    "laboratorium": ("menunggu", "diproses"),
-    "radiologi": ("menunggu", "diproses"),
-    "farmasi": ("menunggu", "ditahan", "disiapkan"),
-}
+POSISI_PENUNJANG = LAYANAN_OPSIONAL
 PosisiAntrean = Annotated[str | None, Query(pattern=r"^(?:igd|rawat_jalan|rawat_inap|laboratorium|radiologi|farmasi|unit:[1-9][0-9]{0,9})?$")]
 
-PekerjaanAntrean = Annotated[str | None, Query(pattern=r"^(?:laboratorium|radiologi|farmasi)?$")]
+JenisPekerjaanAntrean = Annotated[str, StringConstraints(
+    pattern=r"^(?:(?:laboratorium|radiologi|farmasi)(?:,(?:laboratorium|radiologi|farmasi)){0,2})?$",
+)]
+PekerjaanAntrean = Annotated[list[JenisPekerjaanAntrean] | None, Query(max_length=3)]
 UnitAntrean = Annotated[str | None, Query(pattern=r"^(?:[1-9][0-9]{0,9})?$")]
 
-URUTAN_PRIORITAS = {"emergensi": 20, **layanan_triase.PRIORITAS}
+def detik_sejak(db: AsyncSession, sekarang: datetime, mulai):
+    if db.get_bind().dialect.name == "sqlite":
+        return (func.julianday(sekarang) - func.julianday(mulai)) * 86400
+    waktu = literal(sekarang, type_=DateTime(timezone=True))
+    return extract("epoch", waktu - mulai)
 
 
-def prioritas_antrean(baris):
-    if not baris["aktif"]:
-        return (0, 0)
-    return (
-        URUTAN_PRIORITAS["emergensi"] if baris["kunjungan"].emergensi
-        else URUTAN_PRIORITAS.get(baris["prioritas"], 0),
-        baris["lewat_menit"],
+def lewat_target_rawat_jalan(db: AsyncSession, sekarang: datetime):
+    if settings.target_diperiksa_menit is None and settings.target_menunggu_menit is None:
+        return literal(0)
+    diperiksa = Kunjungan.status == "diperiksa"
+    mulai = case(
+        (diperiksa, func.coalesce(mulai_periksa_tercatat(), cppt_pertama())),
+        else_=Kunjungan.masuk_at,
     )
+    target = case(
+        (diperiksa, settings.target_diperiksa_menit),
+        else_=settings.target_menunggu_menit,
+    )
+    lewat = func.floor(detik_sejak(db, sekarang, mulai) / 60) - target
+    return case((lewat > 0, lewat), else_=0)
 
 
 async def pastikan_dpjp_aktif(db: AsyncSession, unit_id: int, dokter_id: int) -> None:
@@ -86,6 +97,7 @@ async def antrean(
     pekerjaan: PekerjaanAntrean = None, unit_id: UnitAntrean = None, triase: FilterTriase | None = None,
     operasional_igd: FilterOperasionalIGD | None = None,
     riwayat_inap: bool = False, sebelum_inap: Annotated[int | None, Query(gt=0)] = None,
+    halaman: Annotated[int, Query(ge=1)] = 1,
     user: User = Depends(ANTREAN),
     db: AsyncSession = Depends(get_db),
 ):
@@ -98,7 +110,7 @@ async def antrean(
     lokasi = (await db.scalars(lokasi_query)).all()
     if lokasi_id is not None and all(item.id != lokasi_id for item in lokasi):
         raise HTTPException(404, "Lokasi tidak ditemukan.")
-    ringkasan = await tabel_antrean_data(db, user, lokasi_id, tahap, posisi, pekerjaan, unit_id, triase, operasional_igd, riwayat_inap, sebelum_inap)
+    ringkasan = await tabel_antrean_data(db, user, lokasi_id, tahap, posisi, pekerjaan, unit_id, triase, operasional_igd, riwayat_inap, sebelum_inap, halaman)
     boleh_daftar = user.role in (Role.REGISTRAR, Role.ADMIN)
     unit = []
     penjamin = []
@@ -142,30 +154,41 @@ def alamat_kunjungan(kunjungan: Kunjungan) -> str:
     return f"/pasien/{kunjungan.pasien_id}?kunjungan_id={kunjungan.id}"
 
 
-def posisi_cocok(baris, posisi: str | None, unit_id: int | None) -> bool:
-    visit = baris["kunjungan"]
-    return (
-        (posisi is None and unit_id is None)
-        or (baris["aktif"] and (posisi is None or visit.jenis == posisi)
-            and (unit_id is None or visit.unit_layanan_id == unit_id))
+def filter_operasional_igd(db, sekarang, prioritas, level_ats, masuk_at, dokter_melihat_at, target_igd):
+    target_warna = {warna: menit for warna, menit in target_igd.items() if menit is not None}
+    target = case(
+        (level_ats != 0, case(layanan_triase.ATS_MENIT, value=level_ats)),
+        else_=case(target_warna, value=prioritas) if target_warna else None,
     )
+    belum_dilihat = dokter_melihat_at.is_(None) & prioritas.is_not(None) & (prioritas != "hitam")
+    sisa = target * 60 - detik_sejak(db, sekarang, masuk_at)
+    return {
+        "belum_triase": prioritas.is_(None),
+        "menunggu_dokter": belum_dilihat,
+        "mendekati_target": belum_dilihat & sisa.between(0, AMBANG_MENDEKATI_TARGET_IGD_MENIT * 60),
+        "lewat_target": belum_dilihat & (sisa < 0),
+    }
 
 
 async def tabel_antrean_data(
     db: AsyncSession, user: User, lokasi_id: int | None, tahap: TahapAntrean | None,
-    posisi: str | None, pekerjaan: str | None, unit: str | None, triase: FilterTriase | None,
+    posisi: str | None, pekerjaan: str | list[str] | None, unit: str | None, triase: FilterTriase | None,
     operasional_igd: FilterOperasionalIGD | None, riwayat_inap: bool, sebelum_inap: int | None,
+    halaman: int = 1,
 ):
     posisi = posisi or None
-    pekerjaan = pekerjaan or None
+    filter_pekerjaan = tuple(dict.fromkeys(
+        jenis for nilai in ([pekerjaan] if isinstance(pekerjaan, str) else pekerjaan or [])
+        for jenis in nilai.split(",") if jenis
+    ))
     unit_id = int(unit) if unit else None
     if posisi in POSISI_PENUNJANG:
-        pekerjaan, posisi = pekerjaan or posisi, None
+        filter_pekerjaan, posisi = filter_pekerjaan or (posisi,), None
     elif posisi and posisi.startswith("unit:"):
         unit_id, posisi = unit_id or int(posisi.split(":")[1]), None
     triase = triase if posisi == "igd" else None
     operasional_igd = operasional_igd if posisi == "igd" else None
-    riwayat_inap = riwayat_inap and posisi == "rawat_inap" and not pekerjaan and not tahap
+    riwayat_inap = riwayat_inap and posisi == "rawat_inap" and not filter_pekerjaan and not tahap
     berikut_inap = None
     warna_igd, sop_igd = await layanan_triase.konfigurasi(db)
     target_igd = sop_igd.get("sla", {})
@@ -177,27 +200,48 @@ async def tabel_antrean_data(
     if lokasi_id is not None:
         unit_query = unit_query.where(UnitLayanan.lokasi_id == lokasi_id)
     filter_unit = (await db.execute(unit_query)).all()
-    if unit_id is not None and not any(unit_id == u.id for u, _ in filter_unit):
-        raise HTTPException(404, "Unit antrean tidak ditemukan.")
+    lokasi_layanan = select(Lokasi, Organisasi.profil).join(Organisasi).execution_options(populate_existing=True)
+    if unit_id is not None:
+        unit_terpilih = next((item for item, _ in filter_unit if item.id == unit_id), None)
+        if unit_terpilih is None:
+            raise HTTPException(404, "Unit antrean tidak ditemukan.")
+        lokasi_layanan = lokasi_layanan.where(Lokasi.id == unit_terpilih.lokasi_id)
+    elif lokasi_id is not None:
+        lokasi_layanan = lokasi_layanan.where(Lokasi.id == lokasi_id)
+    elif cakupan.dibatasi(user):
+        lokasi_layanan = lokasi_layanan.where(Lokasi.id.in_({item.lokasi_id for item, _ in filter_unit}))
+    pilihan_layanan = set()
+    lokasi_pekerjaan = []
+    for lokasi, profil in await db.execute(lokasi_layanan):
+        aktif = {jenis for jenis, aktif in layanan_efektif(profil, lokasi).items() if aktif}
+        pilihan_layanan.update(aktif)
+        if filter_pekerjaan and aktif.issuperset(filter_pekerjaan):
+            lokasi_pekerjaan.append(lokasi.id)
     order_aktif = select(PermintaanPenunjang.id).where(
         PermintaanPenunjang.kunjungan_id == Kunjungan.id,
         PermintaanPenunjang.status.in_(("menunggu", "diproses")),
-    ).exists()
+    )
     resep_aktif = select(Resep.id).where(
         Resep.kunjungan_id == Kunjungan.id, Resep.status.in_(("menunggu", "disiapkan")),
     ).exists()
     status_terpantau = (
         (Kunjungan.jenis == "rawat_inap") & AdmisiRawatInap.selesai_at.is_not(None)
         if riwayat_inap else
-        or_(Kunjungan.status.in_(STATUS_AKTIF), (Kunjungan.status == "selesai") & or_(order_aktif, resep_aktif))
+        or_(Kunjungan.status.in_(STATUS_AKTIF), (Kunjungan.status == "selesai") & or_(order_aktif.exists(), resep_aktif))
+    )
+    triase_terakhir = (
+        select(Triase.prioritas).where(Triase.kunjungan_id == Kunjungan.id)
+        .order_by(Triase.id.desc()).limit(1).scalar_subquery()
+    )
+    asesmen_terakhir = (
+        select(Triase.asesmen).where(Triase.kunjungan_id == Kunjungan.id)
+        .order_by(Triase.id.desc()).limit(1).scalar_subquery()
     )
     query = (
         select(Kunjungan, Pasien, Lokasi, User.nama_lengkap.label("nama_dpjp"),
                mulai_periksa_tercatat().label("mulai_periksa"), cppt_pertama().label("cppt_awal"),
-               select(Triase.prioritas).where(Triase.kunjungan_id == Kunjungan.id)
-               .order_by(Triase.id.desc()).limit(1).scalar_subquery().label("prioritas"),
-               select(Triase.asesmen).where(Triase.kunjungan_id == Kunjungan.id)
-               .order_by(Triase.id.desc()).limit(1).scalar_subquery().label("asesmen_triase"),
+               triase_terakhir.label("prioritas"),
+               asesmen_terakhir.label("asesmen_triase"),
                select(Triase.dicatat_at).where(Triase.kunjungan_id == Kunjungan.id)
                .order_by(Triase.id.desc()).limit(1).scalar_subquery().label("triase_terakhir_at"),
                triase_pertama().label("triase_awal"),
@@ -219,6 +263,115 @@ async def tabel_antrean_data(
     )
     if lokasi_id is not None:
         query = query.where(Kunjungan.lokasi_id == lokasi_id)
+    sekarang = datetime.now(UTC)
+    jumlah_triase = dict.fromkeys(LABEL_TRIASE_ANTREAN, 0)
+    ringkasan_igd = dict.fromkeys(("belum_triase", "menunggu_dokter", "mendekati_target", "lewat_target"), 0)
+    cocok_pekerjaan = [
+        resep_aktif if jenis == "farmasi"
+        else order_aktif.where(PermintaanPenunjang.jenis == jenis).exists()
+        for jenis in filter_pekerjaan
+    ]
+    if filter_pekerjaan:
+        cocok_pekerjaan.append(Kunjungan.lokasi_id.in_(lokasi_pekerjaan))
+    if not riwayat_inap:
+        kandidat = (
+            query.with_only_columns(Kunjungan.id, Kunjungan.pasien_id)
+            .order_by(None)
+            .where(*cocok_pekerjaan)
+        )
+        aktif = Kunjungan.status.in_(STATUS_AKTIF)
+        if posisi is not None or unit_id is not None:
+            kandidat = kandidat.where(aktif)
+        if posisi is not None:
+            kandidat = kandidat.where(Kunjungan.jenis == posisi)
+        if unit_id is not None:
+            kandidat = kandidat.where(Kunjungan.unit_layanan_id == unit_id)
+        hitungan_status = {}
+        jumlah_sql = 0
+        if posisi != "igd" or tahap:
+            hitungan = (await db.execute(
+                kandidat.with_only_columns(Kunjungan.jenis, Kunjungan.status, func.count())
+                .group_by(Kunjungan.jenis, Kunjungan.status)
+            )).all()
+            hitungan_status = {status: jumlah for jenis, status, jumlah in hitungan if jenis == "rawat_jalan"}
+            jumlah_sql = sum(jumlah for _, _, jumlah in hitungan)
+        if tahap:
+            kandidat = kandidat.where(Kunjungan.jenis == "rawat_jalan", Kunjungan.status == tahap)
+        if posisi == "igd":
+            # Materialize the latest triage values once per encounter in each statement.
+            data_igd = kandidat.add_columns(
+                Kunjungan.masuk_at, Kunjungan.emergensi, Kunjungan.dokter_melihat_at,
+                triase_terakhir.label("prioritas"), asesmen_terakhir["ats"].as_integer().label("level_ats"),
+            ).cte("kandidat_igd").prefix_with("MATERIALIZED", dialect="postgresql")
+            warna = func.coalesce(data_igd.c.prioritas, "belum")
+            tindakan_igd = filter_operasional_igd(
+                db, sekarang, data_igd.c.prioritas, data_igd.c.level_ats,
+                data_igd.c.masuk_at, data_igd.c.dokter_melihat_at, target_igd,
+            )
+            filter_igd = and_(
+                warna == triase if triase else true(),
+                tindakan_igd[operasional_igd] if operasional_igd else true(),
+            )
+            hitungan_igd = (await db.execute(
+                select(
+                    warna, func.count(), func.count().filter(filter_igd),
+                    *(func.count().filter(kondisi) for kondisi in tindakan_igd.values()),
+                ).group_by(warna)
+            )).all()
+            jumlah_terfilter = 0
+            for kategori, jumlah, cocok, *hitungan_tindakan in hitungan_igd:
+                jumlah_triase[kategori] = jumlah
+                jumlah_terfilter += cocok
+                for status, total in zip(tindakan_igd, hitungan_tindakan):
+                    ringkasan_igd[status] += total
+            if not tahap:
+                jumlah_sql = sum(jumlah_triase.values())
+            prioritas = case(
+                (data_igd.c.prioritas.is_not(None), case(layanan_triase.PRIORITAS, value=data_igd.c.prioritas, else_=-1)),
+                (data_igd.c.emergensi, layanan_triase.PRIORITAS["merah"]),
+                else_=0,
+            )
+            lewat_igd = case((tindakan_igd["lewat_target"], 1), else_=0)
+            kandidat = (
+                select(data_igd.c.id, data_igd.c.pasien_id).where(filter_igd)
+                .order_by(prioritas.desc(), lewat_igd.desc(), data_igd.c.masuk_at, data_igd.c.id)
+            )
+        else:
+            jumlah_terfilter = hitungan_status.get(tahap, 0) if tahap else jumlah_sql
+            prioritas_igd = case(layanan_triase.PRIORITAS, value=triase_terakhir, else_=0)
+            prioritas = case(
+                (aktif & (Kunjungan.jenis == "igd") & triase_terakhir.is_not(None), prioritas_igd),
+                (aktif & Kunjungan.emergensi, 20),
+                else_=0,
+            )
+            lewat_igd = literal(0)
+            if posisi is None and tahap is None:
+                tindakan_igd = filter_operasional_igd(
+                    db, sekarang, triase_terakhir, asesmen_terakhir["ats"].as_integer(),
+                    Kunjungan.masuk_at, Kunjungan.dokter_melihat_at, target_igd,
+                )
+                lewat_igd = case(
+                    (aktif & (Kunjungan.jenis == "igd"),
+                     case((tindakan_igd["lewat_target"], 1), else_=0)),
+                    else_=0,
+                )
+                merah_lewat = case(((triase_terakhir == "merah") & (lewat_igd == 1), 1), else_=0)
+                kandidat = kandidat.order_by(merah_lewat.desc())
+            lewat_target = case(
+                (aktif & (Kunjungan.jenis == "rawat_jalan"), lewat_target_rawat_jalan(db, sekarang)),
+                else_=0,
+            )
+            kandidat = kandidat.order_by(
+                prioritas.desc(), lewat_igd.desc(), lewat_target.desc(), Kunjungan.masuk_at, Kunjungan.id,
+            )
+        total_halaman_sql = max(1, ceil(jumlah_terfilter / UKURAN_HALAMAN_ANTREAN))
+        halaman = min(halaman, total_halaman_sql)
+        kunjungan_halaman = (await db.execute(
+            kandidat.offset((halaman - 1) * UKURAN_HALAMAN_ANTREAN)
+            .limit(UKURAN_HALAMAN_ANTREAN)
+        )).all()
+        urutan_sql = {id_kunjungan: urutan for urutan, (id_kunjungan, _) in enumerate(kunjungan_halaman)}
+        query = query.where(Kunjungan.pasien_id.in_({id_pasien for _, id_pasien in kunjungan_halaman}))
     if riwayat_inap:
         if unit_id is not None:
             query = query.where(Kunjungan.unit_layanan_id == unit_id)
@@ -232,7 +385,7 @@ async def tabel_antrean_data(
     orders = PermintaanPenunjang
     progres_penunjang = {}
     if rows:
-        kunjungan_ids = [row.Kunjungan.id for row in rows]
+        kunjungan_ids = [row.Kunjungan.id for row in rows] if riwayat_inap else list(urutan_sql)
         lab_dan_radiologi = (
             select(orders.kunjungan_id, orders.jenis, orders.status, func.count())
             .where(orders.kunjungan_id.in_(kunjungan_ids), orders.status != "dibatalkan")
@@ -250,7 +403,6 @@ async def tabel_antrean_data(
         hasil_penunjang = await db.execute(lab_dan_radiologi.union_all(resep).order_by("jenis", "status"))
         for kunjungan_id, jenis, status, jumlah in hasil_penunjang:
             progres_penunjang.setdefault(kunjungan_id, []).append((jenis, status, jumlah))
-    sekarang = datetime.now(UTC)
     per_pasien = defaultdict(list)
     for kunjungan, pasien, lokasi, dpjp, mulai_periksa, cppt_awal, prioritas, asesmen_triase, triase_terakhir_at, triase_awal, mulai_triase_awal, bed, mulai_posisi_inap in rows:
         rawat_jalan = kunjungan.jenis == "rawat_jalan"
@@ -308,12 +460,6 @@ async def tabel_antrean_data(
             "sisa_triase": ceil(detik_sisa_triase / 60) if detik_sisa_triase is not None else None,
             "lewat_target_igd": lewat_target_igd,
             "mendekati_target_igd": mendekati_target_igd,
-            "operasional_igd": {
-                "belum_triase": prioritas is None,
-                "menunggu_dokter": prioritas not in (None, "hitam") and not kunjungan.dokter_melihat_at,
-                "mendekati_target": mendekati_target_igd,
-                "lewat_target": lewat_target_igd,
-            },
             "ringkasan_triase_klinis": layanan_triase.ringkasan_asesmen(
                 asesmen_triase, triase_terakhir_at,
             ) if user.role in PERAN_KLINIS and kunjungan.jenis == "igd" and triase_terakhir_at else None,
@@ -326,55 +472,34 @@ async def tabel_antrean_data(
             "lewat_menit": lewat_menit, "lewat_target": format_durasi(lewat_menit) if lewat_menit else None,
         })
     hasil = []
-    jumlah_tahap = {"terdaftar": 0, "diperiksa": 0}
-    jumlah_kunjungan = 0
-    jumlah_triase = dict.fromkeys(LABEL_TRIASE_ANTREAN, 0)
-    ringkasan_igd = dict.fromkeys(("belum_triase", "menunggu_dokter", "mendekati_target", "lewat_target"), 0)
     for kunjungan_pasien in per_pasien.values():
         for baris in kunjungan_pasien:
-            if not riwayat_inap and not posisi_cocok(baris, posisi, unit_id):
+            if not riwayat_inap and baris["kunjungan"].id not in urutan_sql:
                 continue
-            if pekerjaan and not any(
-                jenis == pekerjaan and status in STATUS_PENUNJANG_AKTIF[pekerjaan]
-                for jenis, status, _ in baris["progres_penunjang"]
-            ):
-                continue
-            jumlah_kunjungan += 1
-            status_kunjungan = baris["kunjungan"].status
-            if baris["rawat_jalan"] and status_kunjungan in jumlah_tahap:
-                jumlah_tahap[status_kunjungan] += 1
-            if tahap is not None and not (baris["rawat_jalan"] and status_kunjungan == tahap):
-                continue
-            if posisi == "igd":
-                kategori = baris["prioritas"] or "belum"
-                jumlah_triase[kategori] += 1
-                for status in ringkasan_igd:
-                    ringkasan_igd[status] += baris["operasional_igd"][status]
-                if triase is not None and kategori != triase:
-                    continue
-                if operasional_igd is not None and not baris["operasional_igd"][operasional_igd]:
-                    continue
             hasil.append({
                 **baris,
                 "kunjungan_lain": [lain for lain in kunjungan_pasien if lain is not baris],
-                "prioritas_urut": prioritas_antrean(baris),
             })
-    hasil.sort(key=lambda row: row["kunjungan"].masuk_at)
     if riwayat_inap:
         hasil.sort(key=lambda row: row["kunjungan"].id, reverse=True)
-    elif posisi == "igd":
-        hasil.sort(key=layanan_triase.urutan, reverse=True)
+        jumlah_sql = len(hasil)
+        total_halaman_sql = 1
+        hitungan_status = {}
     else:
-        hasil.sort(key=lambda row: row["prioritas_urut"], reverse=True)
+        hasil.sort(key=lambda row: urutan_sql[row["kunjungan"].id])
     label_triase = {warna: label for warna, label in LABEL_TRIASE_ANTREAN.items()
                     if warna in warna_igd or warna == "belum" or jumlah_triase[warna] or warna == triase}
     return {
         "riwayat_inap": riwayat_inap, "sebelum_inap": sebelum_inap if riwayat_inap else None,
-        "berikut_inap": berikut_inap, "antrean": hasil, "jumlah_kunjungan": jumlah_kunjungan, "ringkasan_igd": ringkasan_igd,
-        "jumlah_terdaftar": jumlah_tahap["terdaftar"], "jumlah_diperiksa": jumlah_tahap["diperiksa"],
-        "lokasi_id": lokasi_id, "tahap": tahap, "posisi": posisi, "pekerjaan": pekerjaan, "unit_id": unit_id,
+        "berikut_inap": berikut_inap, "antrean": hasil, "jumlah_kunjungan": jumlah_sql, "ringkasan_igd": ringkasan_igd,
+        "halaman": halaman if not riwayat_inap else 1, "total_halaman": total_halaman_sql,
+        "jumlah_terdaftar": hitungan_status.get("terdaftar", 0), "jumlah_diperiksa": hitungan_status.get("diperiksa", 0),
+        "lokasi_id": lokasi_id, "tahap": tahap, "posisi": posisi,
+        "pekerjaan": ",".join(filter_pekerjaan), "filter_pekerjaan": filter_pekerjaan, "unit_id": unit_id,
         "triase": triase, "operasional_igd": operasional_igd, "jumlah_triase": jumlah_triase, "label_triase_antrean": label_triase,
-        "posisi_utama": POSISI_UTAMA, "posisi_penunjang": POSISI_PENUNJANG, "filter_unit": filter_unit,
+        "posisi_utama": POSISI_UTAMA,
+        "posisi_penunjang": {jenis: label for jenis, label in POSISI_PENUNJANG.items() if jenis in pilihan_layanan},
+        "filter_unit": filter_unit, "pekerjaan_tidak_tersedia": bool(filter_pekerjaan and not lokasi_pekerjaan),
         "boleh_daftar": user.role in (Role.REGISTRAR, Role.ADMIN), "boleh_periksa": user.role in PERAN_KLINIS,
         "boleh_catat_dokter_igd": user.role in PERAN_DOKTER,
     }
@@ -386,6 +511,7 @@ async def tabel_antrean(
     pekerjaan: PekerjaanAntrean = None, unit_id: UnitAntrean = None, triase: FilterTriase | None = None,
     operasional_igd: FilterOperasionalIGD | None = None,
     riwayat_inap: bool = False, sebelum_inap: Annotated[int | None, Query(gt=0)] = None,
+    halaman: Annotated[int, Query(ge=1)] = 1,
     user: User = Depends(ANTREAN), db: AsyncSession = Depends(get_db),
 ):
     if lokasi_id is not None:
@@ -396,7 +522,7 @@ async def tabel_antrean(
             )
         ):
             raise HTTPException(404, "Lokasi tidak ditemukan.")
-    context = await tabel_antrean_data(db, user, lokasi_id, tahap, posisi, pekerjaan, unit_id, triase, operasional_igd, riwayat_inap, sebelum_inap)
+    context = await tabel_antrean_data(db, user, lokasi_id, tahap, posisi, pekerjaan, unit_id, triase, operasional_igd, riwayat_inap, sebelum_inap, halaman)
     return templates.TemplateResponse(
         request=request, name="partials/tabel_antrean.html", context=context,
         headers={"Cache-Control": "no-store"},

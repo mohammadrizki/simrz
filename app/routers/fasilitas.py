@@ -12,7 +12,9 @@ from app.database import get_db, settings
 from app.models import AksesUnitPetugas, Lokasi, Organisasi, Penjamin, PenempatanDokter, Role, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.services.cakupan_petugas import PERAN_PETUGAS_UNIT
-from app.services.profil_fasilitas import LAYANAN_BAWAAN, LAYANAN_OPSIONAL, PROFIL, Profil, layanan_efektif
+from app.services.profil_fasilitas import (
+    LAYANAN_BAWAAN, LAYANAN_OPSIONAL, PROFIL, Profil, layanan_efektif, pastikan_layanan_bisa_dinonaktifkan,
+)
 from app.services.workflow import log
 from app.templating import templates
 
@@ -125,7 +127,15 @@ async def ubah_profil(
     request: Request, profil: Annotated[Profil, Form()],
     user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
 ):
-    organisasi = await db.get(Organisasi, 1)
+    organisasi = await db.get(Organisasi, 1, with_for_update=True)
+    berubah_nonaktif = LAYANAN_BAWAAN[organisasi.profil] - LAYANAN_BAWAAN[profil]
+    akan_nonaktif = {jenis: [] for jenis in LAYANAN_OPSIONAL if jenis in berubah_nonaktif}
+    if akan_nonaktif:
+        for lokasi in await db.scalars(select(Lokasi).where(Lokasi.organisasi_id == organisasi.id)):
+            for jenis, lokasi_ids in akan_nonaktif.items():
+                if getattr(lokasi, f"aktif_{jenis}") is None:
+                    lokasi_ids.append(lokasi.id)
+        await pastikan_layanan_bisa_dinonaktifkan(db, akan_nonaktif)
     organisasi.profil = profil
     return await simpan_master(db, request, user, organisasi, f"profil:{profil}")
 
@@ -139,12 +149,20 @@ async def ubah_layanan_lokasi(
     request: Request, lokasi_id: int, laboratorium: StatusLayanan, radiologi: StatusLayanan, farmasi: StatusLayanan,
     user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
 ):
-    lokasi = await db.get(Lokasi, lokasi_id)
+    organisasi = await db.get(Organisasi, 1, with_for_update={"read": True})
+    lokasi = await db.get(Lokasi, lokasi_id, with_for_update=True)
     if lokasi is None:
         raise HTTPException(404, "Lokasi tidak ditemukan.")
-    lokasi.aktif_laboratorium = NILAI_LAYANAN[laboratorium]
-    lokasi.aktif_radiologi = NILAI_LAYANAN[radiologi]
-    lokasi.aktif_farmasi = NILAI_LAYANAN[farmasi]
+    perubahan = {"laboratorium": laboratorium, "radiologi": radiologi, "farmasi": farmasi}
+    sebelum = layanan_efektif(organisasi.profil, lokasi)
+    await pastikan_layanan_bisa_dinonaktifkan(db, {
+        jenis: [lokasi.id] for jenis, status in perubahan.items()
+        if sebelum[jenis] and (
+            status == "nonaktif" or (status == "bawaan" and jenis not in LAYANAN_BAWAAN[organisasi.profil])
+        )
+    })
+    for jenis, status in perubahan.items():
+        setattr(lokasi, f"aktif_{jenis}", NILAI_LAYANAN[status])
     return await simpan_master(db, request, user, lokasi, "atur_layanan")
 
 

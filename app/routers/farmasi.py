@@ -193,7 +193,7 @@ async def simpan_resep(
         return [sebelumnya[id_item] for id_item in ids], tujuan, True
     if visit.status != "diperiksa":
         raise HTTPException(409, "Resep hanya dapat dikirim saat kunjungan diperiksa.")
-    if not (await layanan_lokasi(db, visit.lokasi_id))["farmasi"]:
+    if not (await layanan_lokasi(db, visit.lokasi_id, pesanan_baru=True))["farmasi"]:
         raise HTTPException(409, "Farmasi nonaktif untuk resep baru di lokasi kunjungan.")
     resep = [Resep(id_permintaan=id_item, kunjungan_id=kunjungan_id, penulis_id=user.id, **obat.model_dump())
              for id_item, obat in item]
