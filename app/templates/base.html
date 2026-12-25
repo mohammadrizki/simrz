@@ -13,13 +13,13 @@
 {% set klinis = role in ('admin', 'teacher', 'doctor', 'nurse') %}
 {% set loket = role in ('admin', 'registrar') %}
 {% set pembimbing = role in ('admin', 'teacher') %}
-{% set beranda = '/mahasiswa' if role == 'student' else ('/rawat-jalan' if role == 'registrar' else ('/farmasi' if role == 'pharmacist' else ('/penunjang/' ~ role if role in ('laboratorium', 'radiologi') else '/'))) %}
+{% set beranda = '/mahasiswa' if role == 'student' else ('/rawat-jalan' if role == 'registrar' else ('/farmasi' if role == 'pharmacist' else ('/rawat-jalan?tampilan=laboratorium' if role == 'laboratorium' else ('/penunjang/radiologi' if role == 'radiologi' else '/')))) %}
 {% set layanan = [] %}
 {% if klinis or loket %}{% set layanan = layanan + [('rawat_jalan', '/rawat-jalan', 'Antrean Pasien')] %}{% endif %}
 {% if loket %}{% set layanan = layanan + [('pendaftaran', '/pendaftaran', 'Pendaftaran')] %}{% endif %}
 {% if klinis or loket %}{% set layanan = layanan + [('poli', '/pasien', 'Pasien')] %}{% endif %}
 {% if role in ('admin', 'pharmacist') %}{% set layanan = layanan + [('farmasi', '/farmasi', 'Farmasi')] %}{% endif %}
-{% if role in ('admin', 'laboratorium') %}{% set layanan = layanan + [('laboratorium', '/penunjang/laboratorium', 'Laboratorium')] %}{% endif %}
+{% if role in ('admin', 'laboratorium') %}{% set layanan = layanan + [('worklist_laboratorium', '/rawat-jalan?tampilan=laboratorium', 'Worklist Laboratorium')] %}{% endif %}
 {% if role in ('admin', 'radiologi') %}{% set layanan = layanan + [('radiologi', '/penunjang/radiologi', 'Radiologi')] %}{% endif %}
 {% set pendidikan = [('mahasiswa', '/mahasiswa', 'Pasien Saya')] if role == 'student' else ([('akses', '/pembimbing/akses', 'Akses Chart Mahasiswa')] if pembimbing else []) %}
 {% if role == 'teacher' %}{% set pendidikan = pendidikan + [('telaah', '/pembimbing/telaah', 'Telaah karya')] %}{% endif %}

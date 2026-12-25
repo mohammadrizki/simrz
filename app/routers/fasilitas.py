@@ -9,13 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_user, verify_csrf
 from app.database import get_db, settings
-from app.models import AksesUnitPetugas, Lokasi, Organisasi, Penjamin, PenempatanDokter, Role, UnitLayanan, User
+from app.models import KatalogPemeriksaan, AksesUnitPetugas, Lokasi, Organisasi, Penjamin, PenempatanDokter, Role, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.services.cakupan_petugas import PERAN_PETUGAS_UNIT
 from app.services.profil_fasilitas import (
     LAYANAN_BAWAAN, LAYANAN_OPSIONAL, PROFIL, Profil, layanan_efektif, pastikan_layanan_bisa_dinonaktifkan,
 )
 from app.services.workflow import log
+from app.services.laboratorium import konfigurasi_panel
 from app.templating import templates
 
 ADMIN = require_user(Role.ADMIN)
@@ -142,6 +143,26 @@ async def ubah_profil(
 
 StatusLayanan = Annotated[Literal["bawaan", "aktif", "nonaktif"], Form()]
 NILAI_LAYANAN = {"bawaan": None, "aktif": True, "nonaktif": False}
+
+
+@router.post("/lokasi/{lokasi_id}/laboratorium", dependencies=[Depends(verify_csrf)])
+async def atur_laboratorium(
+    request: Request, lokasi_id: int,
+    tat_menit: Annotated[int | None, Form(ge=1, le=10080)] = None,
+    kode_panel: Annotated[str, Form(max_length=40)] = "",
+    parameter_panel: Annotated[str, Form(max_length=6000)] = "",
+    user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    lokasi = await db.get(Lokasi, lokasi_id, with_for_update=True)
+    if lokasi is None:
+        raise HTTPException(404, "Lokasi tidak ditemukan.")
+    kode = kode_panel.strip().upper()
+    panel = konfigurasi_panel(kode, parameter_panel.strip())
+    if panel and await db.get(KatalogPemeriksaan, ("laboratorium", kode)) is None:
+        raise HTTPException(422, "Kode panel tidak ditemukan di katalog laboratorium.")
+    lokasi.tat_laboratorium_menit = tat_menit
+    lokasi.panel_laboratorium = panel
+    return await simpan_master(db, request, user, lokasi, "atur_laboratorium")
 
 
 @router.post("/lokasi/{lokasi_id}/layanan", dependencies=[Depends(verify_csrf)])

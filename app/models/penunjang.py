@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -40,6 +40,13 @@ class PermintaanPenunjang(Base):
     hasil: Mapped[str | None] = mapped_column(Text)
     hasil_oleh_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", name="fk_penunjang_hasil_oleh"))
     hasil_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    spesimen_status: Mapped[str | None] = mapped_column(String(12))
+    riwayat_spesimen: Mapped[list | None] = mapped_column(JSON)
+    spesimen_diterima_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tat_target_menit: Mapped[int | None]
+    hasil_terstruktur: Mapped[list | None] = mapped_column(JSON)
+    kritis_terbuka: Mapped[bool | None]
+    notifikasi_kritis: Mapped[dict | None] = mapped_column(JSON)
 
 
 class AmendemenHasilPenunjang(Base):

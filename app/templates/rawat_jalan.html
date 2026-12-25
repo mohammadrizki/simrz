@@ -7,6 +7,9 @@
 {% block content %}
 <div class="antrean-workspace space-y-4">
   <h1 class="text-xl font-semibold text-ui-text">Antrean Pasien{% if posisi == "igd" %} · IGD{% endif %}</h1>
+  {% if request.state.user.role.value == 'admin' and 'laboratorium' in posisi_penunjang %}
+  <a href="/rawat-jalan?tampilan=laboratorium{% if lokasi_id %}&amp;lokasi_id={{ lokasi_id }}{% endif %}{% if unit_id %}&amp;unit_id={{ unit_id }}{% endif %}" class="text-sm font-medium text-ui-on-selection underline">Worklist Laboratorium</a>
+  {% endif %}
   {% if posisi == "igd" and boleh_igd_cepat and unit_igd_cepat %}
   <form method="post" action="/rawat-jalan/igd-cepat" class="flex flex-wrap items-end gap-2 text-sm">
     <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">

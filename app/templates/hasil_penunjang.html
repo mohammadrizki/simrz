@@ -9,13 +9,28 @@
   <form method="post" action="/penunjang/{{ jenis }}/{{ order.id }}/status" class="grid gap-3 text-sm">
     <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
     <input type="hidden" name="status" value="selesai">
-    <label class="grid gap-1">Hasil pemeriksaan
-      <textarea name="hasil" required maxlength="5000" rows="8" class="rounded-lg border border-slate-300 p-2"></textarea>
+    {% if jenis == 'laboratorium' %}
+    <fieldset class="space-y-2">
+      <legend class="font-semibold">Parameter hasil</legend>
+      {% for item in panel_lab or ([none] * 6) %}
+      <div class="grid gap-2 rounded-lg border border-ui-line p-2 sm:grid-cols-2">
+        <label class="grid gap-1">Parameter<input name="parameter_hasil" maxlength="120" value="{{ item.nama if item else '' }}"{% if item %} readonly{% endif %} class="rounded-lg border border-ui-control-line p-2"></label>
+        <label class="grid gap-1">Nilai<input name="nilai_hasil" maxlength="150" class="rounded-lg border border-ui-control-line p-2"></label>
+        <label class="grid gap-1">Satuan<input name="satuan_hasil" maxlength="120" value="{{ item.satuan if item else '' }}"{% if item %} readonly{% endif %} class="rounded-lg border border-ui-control-line p-2"></label>
+        <label class="grid gap-1">Rentang rujukan<input name="rujukan_hasil" maxlength="120" value="{{ item.rujukan if item else '' }}"{% if item %} readonly{% endif %} class="rounded-lg border border-ui-control-line p-2"></label>
+        <label class="grid gap-1 sm:col-span-2">Catatan parameter<input name="catatan_hasil" maxlength="150" class="rounded-lg border border-ui-control-line p-2"></label>
+      </div>
+      {% endfor %}
+    </fieldset>
+    <label class="flex items-center gap-2"><input type="checkbox" name="hasil_kritis" value="true"> Tandai hasil kritis sesuai kebijakan fasilitas</label>
+    {% endif %}
+    <label class="grid gap-1">Hasil pemeriksaan{% if jenis == 'laboratorium' %} / narasi tambahan{% endif %}
+      <textarea name="hasil"{% if jenis != 'laboratorium' %} required{% endif %} maxlength="5000" rows="8" class="rounded-lg border border-slate-300 p-2"></textarea>
     </label>
     <p class="text-slate-600">Terbitkan hasil untuk menampilkannya di ruang kerja kunjungan dan menyelesaikan permintaan.</p>
     <div class="flex items-center gap-3">
       <button class="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white">Terbitkan hasil</button>
-      <a href="/penunjang/{{ jenis }}" class="text-teal-800 underline">Kembali ke antrean</a>
+      <a href="{{ '/rawat-jalan?tampilan=laboratorium' if jenis == 'laboratorium' else '/penunjang/' ~ jenis }}" class="text-teal-800 underline">Kembali ke antrean</a>
     </div>
   </form>
 </section>

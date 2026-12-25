@@ -17,7 +17,7 @@ from app.database import get_db, settings
 from app.models import AdmisiRawatInap, KatalogICD, Kunjungan, Lokasi, Organisasi, Pasien, Penjamin, PenempatanDokter, PerpindahanRawatInap, PermintaanPenunjang, Resep, Role, TempatTidur, Triase, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.routers import rawat_inap
-from app.services import cakupan_petugas as cakupan
+from app.services import cakupan_petugas as cakupan, worklist_laboratorium
 from app.services.kunjungan import (
     MULAI_PERIKSA, STATUS_AKTIF, cppt_pertama, format_durasi, menit_berlalu,
     mulai_periksa_tercatat, sebagai_utc, triase_pertama, ubah_tahap_kunjungan,
@@ -88,6 +88,42 @@ async def pastikan_dpjp_aktif(db: AsyncSession, unit_id: int, dokter_id: int) ->
         raise HTTPException(422, "DPJP harus aktif di unit rawat jalan yang dipilih.")
 
 
+TampilanPelayanan = Literal["kunjungan", "laboratorium"]
+akses_workspace = require_user(Role.LABORATORIUM, Role.REGISTRAR, *PERAN_KLINIS)
+
+
+async def akses_tampilan(tampilan: TampilanPelayanan = "kunjungan", user: User = Depends(akses_workspace)):
+    if tampilan == "laboratorium":
+        if user.role not in (Role.ADMIN, Role.LABORATORIUM):
+            raise HTTPException(403, "Worklist Laboratorium di luar peran Anda.")
+    elif user.role == Role.LABORATORIUM:
+        raise HTTPException(403, "Pilih Worklist Laboratorium.")
+    return user
+
+
+async def respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, *, tat=None, fragmen=False):
+    lokasi_id = None if lokasi_id == 0 else lokasi_id
+    unit_id = int(unit_id) if unit_id else None
+    unit = (await db.execute(
+        worklist_laboratorium.kueri_unit(user).order_by(Lokasi.nama, UnitLayanan.nama, UnitLayanan.id)
+    )).all()
+    lokasi = {baris.lokasi_id: baris.lokasi for baris in unit}
+    if lokasi_id is not None and lokasi_id not in lokasi:
+        raise HTTPException(404, "Lokasi laboratorium tidak tersedia.")
+    unit = [baris for baris in unit if lokasi_id is None or baris.lokasi_id == lokasi_id]
+    if unit_id is not None and all(baris.id != unit_id for baris in unit):
+        raise HTTPException(404, "Unit laboratorium tidak tersedia.")
+    rows, jumlah, halaman, total = await worklist_laboratorium.data_worklist(db, user, lokasi_id, unit_id, halaman, tat=tat)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/tabel_worklist_laboratorium.html" if fragmen else "worklist_laboratorium.html",
+        context={"active_menu": "worklist_laboratorium", "rows": rows, "jumlah": jumlah,
+                 "halaman": halaman, "total_halaman": total, "tat": tat, "unit": unit, "lokasi": lokasi,
+                 "unit_id": unit_id, "lokasi_id": lokasi_id, "boleh_buka_kunjungan": user.role == Role.ADMIN},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get("", response_class=HTMLResponse)
 async def antrean(
     request: Request,
@@ -98,9 +134,12 @@ async def antrean(
     operasional_igd: FilterOperasionalIGD | None = None,
     riwayat_inap: bool = False, sebelum_inap: Annotated[int | None, Query(gt=0)] = None,
     halaman: Annotated[int, Query(ge=1)] = 1,
-    user: User = Depends(ANTREAN),
+    tampilan: TampilanPelayanan = "kunjungan", tat: Literal["lewat"] | None = None,
+    user: User = Depends(akses_tampilan),
     db: AsyncSession = Depends(get_db),
 ):
+    if tampilan == "laboratorium":
+        return await respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, tat=tat)
     id_igd_cepat = uuid4()
     lokasi_query = select(Lokasi).order_by(Lokasi.nama, Lokasi.id)
     if cakupan.dibatasi(user):
@@ -512,8 +551,11 @@ async def tabel_antrean(
     operasional_igd: FilterOperasionalIGD | None = None,
     riwayat_inap: bool = False, sebelum_inap: Annotated[int | None, Query(gt=0)] = None,
     halaman: Annotated[int, Query(ge=1)] = 1,
-    user: User = Depends(ANTREAN), db: AsyncSession = Depends(get_db),
+    tampilan: TampilanPelayanan = "kunjungan", tat: Literal["lewat"] | None = None,
+    user: User = Depends(akses_tampilan), db: AsyncSession = Depends(get_db),
 ):
+    if tampilan == "laboratorium":
+        return await respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, tat=tat, fragmen=True)
     if lokasi_id is not None:
         if await db.get(Lokasi, lokasi_id) is None or (
             cakupan.dibatasi(user) and not await db.scalar(

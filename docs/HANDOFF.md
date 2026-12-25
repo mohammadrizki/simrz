@@ -34,6 +34,11 @@ Implementasi utama ada di [router antrean](../app/routers/rawat_jalan.py), [temp
 
 ## Langkah berikutnya
 
-Mulai **Worklist View** dalam Antrean Pasien. Kerjakan satu alur dulu, misalnya **Laboratorium** dengan satu baris per pesanan aktif. Gunakan filter lokasi dan unit, aturan akses dan kapabilitas, serta paginasi SQL yang sudah ada. Pertahankan tautan ke kunjungan, posisi perawatan, dan layar pemrosesan. Uji bahwa dua pesanan pada kunjungan yang sama menjadi dua baris dan penyelesaian satu pesanan tidak mengubah pesanan lainnya.
+**Worklist Laboratorium** tersedia di `/rawat-jalan?tampilan=laboratorium` bagi petugas laboratorium dan admin. Daftar aktif menampilkan satu baris per pesanan dengan lokasi perawatan, waktu permintaan, dan tautan tindakan. Filter lokasi dan unit serta paginasi SQL 50 baris berlaku pada halaman dan refresh. Riwayat hasil tetap tersedia pada layar laboratorium. Uji integrasi mencakup dua pesanan pada kunjungan yang sama, pesanan di luar unit, lokasi nonaktif, dan halaman berikutnya.
 
 Setelah itu, keputusan arsitektur di [AGENTS.md](../AGENTS.md) masih mencakup filter petugas dan rentang tanggal, tampilan tersimpan atau bawaan per peran, API antrean bertipe, dan pengukuran beban serentak di PostgreSQL. Konsolidasi layanan yang lain dapat mengikuti pola Worklist setelah alur pertama terverifikasi.
+
+
+Worklist Laboratorium juga mencatat pengambilan, penerimaan, penolakan dan permintaan pengambilan ulang spesimen. Di **Master Fasilitas → Lokasi → Pengaturan laboratorium**, admin mengisi target TAT dan dapat mengaitkan satu panel parameter dengan kode pemeriksaan katalog per lokasi. Batas kritis parameter bersifat opsional dan menghasilkan peringatan ketika nilai berada di luar batas. Petugas mencatat pemberitahuan dan konfirmasi penerimaan. Pesanan dengan hasil kritis yang belum dikonfirmasi tetap terlihat di Worklist.
+
+TAT memakai waktu penerimaan spesimen dan berhenti saat hasil diterbitkan. Target disalin dari pengaturan lokasi saat spesimen diterima. Pesanan lama tanpa catatan penerimaan tetap dapat diproses melalui kontrak sebelumnya dan tidak memiliki pengukuran TAT. Terapkan migrasi `b84d3f6a1920` sebelum menjalankan versi ini.

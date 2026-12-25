@@ -4,7 +4,8 @@
 {% block title %}Antrean {{ jenis|capitalize }} · SIMRZ{% endblock %}
 {% block content %}
 <h1 class="mb-4 text-xl font-semibold">{{ 'Riwayat' if riwayat else 'Antrean' }} {{ jenis|capitalize }}</h1>
-<nav aria-label="Tampilan penunjang" class="mb-3 flex gap-4 text-sm text-teal-800">
+<nav aria-label="Tampilan penunjang" class="mb-3 flex flex-wrap gap-4 text-sm text-teal-800">
+  {% if jenis == 'laboratorium' %}<a href="/rawat-jalan?tampilan=laboratorium" class="underline">Worklist Laboratorium</a>{% endif %}
   <a href="/penunjang/{{ jenis }}" class="underline" {% if not riwayat %}aria-current="page"{% endif %}>Antrean aktif</a>
   <a href="/penunjang/{{ jenis }}?riwayat=true" class="underline" {% if riwayat %}aria-current="page"{% endif %}>Riwayat hasil</a>
 </nav>
@@ -16,7 +17,7 @@
     </thead>
     <tbody class="divide-y divide-slate-200">
       {% for order, pasien, kunjungan in antrean %}
-      <tr>
+      <tr id="pesanan-{{ order.id }}">
         <th scope="row" class="p-3">{{ pasien.nama_lengkap }}<span class="block text-xs font-normal text-slate-600">{{ pasien.no_rm }}</span></th>
         <td class="pr-3">{{ kunjungan.poli or 'Belum tercatat' }}</td>
         <td class="pr-3">{{ order.pemeriksaan }}
@@ -29,7 +30,10 @@
           {% if riwayat %}
             {% if order.hasil is not none %}
             <a href="/penunjang/{{ jenis }}/{{ order.id }}/amendemen" class="font-semibold text-teal-800 underline">Lihat hasil dan amendemen</a>
+            {% if jenis == 'laboratorium' %}<a href="/penunjang/laboratorium/{{ order.id }}/spesimen" class="block font-medium text-ui-on-selection underline">Spesimen dan TAT</a>{% endif %}
             {% else %}<span class="text-slate-600">Hasil belum tercatat</span>{% endif %}
+          {% elif order.status == 'menunggu' and jenis == 'laboratorium' %}
+          <a href="/penunjang/laboratorium/{{ order.id }}/spesimen" class="font-semibold text-teal-800 underline">Kelola spesimen</a>
           {% elif order.status == 'menunggu' %}
           <form method="post" action="/penunjang/{{ jenis }}/{{ order.id }}/status">
             <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">

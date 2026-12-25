@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "partials/waktu.html" import waktu_kunjungan %}
+{% block title %}Pesanan Laboratorium · SIMRZ{% endblock %}
+{% block content %}
+<section class="max-w-3xl space-y-4 rounded-xl border border-ui-line bg-ui-content p-4">
+  <a href="/rawat-jalan?tampilan=laboratorium" class="text-sm font-medium text-ui-on-selection underline">Kembali ke Worklist Laboratorium</a>
+  <h1 class="text-xl font-semibold">{{ order.pemeriksaan }}</h1>
+  <p>{{ pasien.nama_lengkap }} · {{ pasien.no_rm }}</p>
+  {% include "partials/informasi_penunjang.html" %}
+  <h2 class="font-semibold">Spesimen</h2>
+  {% set riwayat = order.riwayat_spesimen or [] %}
+  {% if riwayat %}
+  <ul class="space-y-2 text-sm">
+    {% for item in riwayat %}
+    <li class="border-b border-ui-line pb-2">
+      <strong>{{ 'Diminta ambil ulang' if item.aksi == 'ulang' else item.aksi|capitalize }}</strong>
+      {% if item.identitas %} · {{ item.jenis }} · {{ item.identitas }}{% endif %}
+      <span class="block text-ui-muted">{{ item.petugas }} · <time datetime="{{ item.waktu }}" data-waktu-kunjungan>{{ item.waktu }}</time></span>
+      {% if item.alasan %}<p>{{ item.alasan }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if order.status == 'menunggu' %}
+    {% if order.spesimen_status == 'ditolak' %}
+    <form method="post" action="/penunjang/laboratorium/{{ order.id }}/spesimen">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <input type="hidden" name="versi" value="{{ riwayat|length }}">
+      <button name="aksi" value="ulang" class="rounded-lg bg-ui-action px-3 py-2 text-ui-on-action">Minta ambil ulang</button>
+    </form>
+    {% else %}
+    <form method="post" action="/penunjang/laboratorium/{{ order.id }}/spesimen" class="grid gap-2 text-sm">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <input type="hidden" name="versi" value="{{ riwayat|length }}">
+      {% if order.spesimen_status in (none, 'ulang') %}
+      <label class="grid gap-1">ID spesimen<input name="identitas" required maxlength="80" class="rounded-lg border border-ui-control-line p-2"></label>
+      <label class="grid gap-1">Jenis spesimen<input name="jenis_spesimen" required maxlength="80" class="rounded-lg border border-ui-control-line p-2"></label>
+      {% endif %}
+      <label class="grid gap-1">Alasan penolakan, bila ditolak
+        <input name="alasan" maxlength="500" class="rounded-lg border border-ui-control-line p-2">
+      </label>
+      <div class="flex flex-wrap gap-2">
+        {% if order.spesimen_status in (none, 'ulang') %}
+        <button name="aksi" value="diambil" class="rounded-lg border border-ui-control-line px-3 py-2">Catat pengambilan</button>
+        {% endif %}
+        {% if order.spesimen_status in (none, 'diambil') %}
+        <button name="aksi" value="diterima" class="rounded-lg bg-ui-action px-3 py-2 text-ui-on-action">Terima spesimen</button>
+        {% endif %}
+        {% if order.spesimen_status != 'ulang' %}
+        <button name="aksi" value="ditolak" class="rounded-lg border border-ui-control-line px-3 py-2">Tolak spesimen</button>
+        {% endif %}
+      </div>
+    </form>
+    {% endif %}
+    {% if order.spesimen_status == 'diterima' %}
+    <form method="post" action="/penunjang/laboratorium/{{ order.id }}/status">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <button name="status" value="diproses" class="rounded-lg bg-ui-action px-3 py-2 text-ui-on-action">Mulai proses</button>
+    </form>
+    {% endif %}
+  {% elif order.status == 'diproses' %}
+    <a href="/penunjang/laboratorium/{{ order.id }}/hasil" class="font-medium text-ui-on-selection underline">Isi hasil</a>
+  {% endif %}
+  {% if order.spesimen_diterima_at %}
+  <p class="text-sm">Awal TAT {{ waktu_kunjungan(order.spesimen_diterima_at) }}{% if order.tat_target_menit %} · Target {{ order.tat_target_menit }} menit{% endif %} · Durasi {{ durasi_tat }} menit</p>
+  {% endif %}
+  {% if order.status == 'selesai' %}
+  <a href="/penunjang/laboratorium/{{ order.id }}/amendemen" class="text-sm font-medium text-ui-on-selection underline">Lihat hasil dan amendemen</a>
+  {% endif %}
+  {% if order.kritis_terbuka is not none and (order.kritis_terbuka or order.notifikasi_kritis) %}
+  <h2 class="font-semibold">Komunikasi hasil kritis</h2>
+  {% set notifikasi = order.notifikasi_kritis or {} %}
+  {% for tahap, item in notifikasi.items() %}
+  <p class="text-sm">{{ 'Dihubungi' if tahap == 'hubungi' else 'Penerimaan dikonfirmasi' }} · {{ item.penerima }} · Dicatat oleh {{ item.petugas }} · <time datetime="{{ item.waktu }}" data-waktu-kunjungan>{{ item.waktu }}</time>{% if item.catatan %} · {{ item.catatan }}{% endif %}</p>
+  {% endfor %}
+  {% if order.kritis_terbuka %}
+  <form method="post" action="/penunjang/laboratorium/{{ order.id }}/notifikasi-kritis" class="grid gap-2 text-sm">
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="aksi" value="{{ 'konfirmasi' if notifikasi.hubungi else 'hubungi' }}">
+    {% if not notifikasi.hubungi %}
+    <label class="grid gap-1">Tenaga klinis yang dihubungi<input name="penerima" maxlength="150" required class="rounded-lg border border-ui-control-line p-2"></label>
+    {% endif %}
+    <label class="grid gap-1">Catatan komunikasi<input name="catatan" maxlength="500" class="rounded-lg border border-ui-control-line p-2"></label>
+    <button class="w-fit rounded-lg bg-ui-action px-3 py-2 text-ui-on-action">{{ 'Catat konfirmasi penerimaan' if notifikasi.hubungi else 'Catat pemberitahuan' }}</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

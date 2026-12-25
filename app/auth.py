@@ -107,6 +107,8 @@ def beranda(user: User) -> str:
         return "/rawat-jalan"
     if user.role == Role.PHARMACIST:
         return "/farmasi"
+    if user.role == Role.LABORATORIUM:
+        return "/rawat-jalan?tampilan=laboratorium"
     if user.role in PERAN_PENUNJANG:
         return f"/penunjang/{user.role.value}"
     return "/"

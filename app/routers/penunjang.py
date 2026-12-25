@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4, uuid5
 
@@ -10,10 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_user, verify_csrf
 from app.database import get_db
-from app.models import AmendemenHasilPenunjang, KatalogPemeriksaan, Kunjungan, Pasien, PermintaanPenunjang, Role, User
+from app.models import AmendemenHasilPenunjang, KatalogPemeriksaan, Kunjungan, Lokasi, Pasien, PermintaanPenunjang, Role, User
 from app.models.auth import PERAN_DOKTER, PERAN_PENUNJANG
 from app.services import cakupan_petugas as cakupan
-from app.services.kunjungan import kunjungan_untuk_order
+from app.services.kunjungan import kunjungan_untuk_order, menit_berlalu, sebagai_utc
+from app.services.laboratorium import hasil_parameter, panel_pesanan, ringkas_parameter
 from app.services.profil_fasilitas import layanan_lokasi
 from app.services.workflow import log
 from app.templating import templates
@@ -231,6 +233,124 @@ async def transisi(
     return kunjungan
 
 
+async def data_pesanan_lab(db, user, order_id, *, kunci=False):
+    pastikan_pelaksana(user, "laboratorium")
+    if kunci:
+        kunjungan = select(Kunjungan.id).where(cakupan.unit_diizinkan(Kunjungan.unit_layanan_id, user))
+        terkunci = await db.scalar(
+            update(PermintaanPenunjang).where(
+                PermintaanPenunjang.id == order_id, PermintaanPenunjang.jenis == "laboratorium",
+                PermintaanPenunjang.kunjungan_id.in_(kunjungan),
+            ).values(status=PermintaanPenunjang.status).returning(PermintaanPenunjang.id)
+        )
+        if terkunci is None:
+            raise HTTPException(404, "Pesanan laboratorium tidak ditemukan.")
+    row = (await db.execute(
+        permintaan_untuk_pelaksana("laboratorium", user)
+        .add_columns(Lokasi).join(Lokasi, Lokasi.id == Kunjungan.lokasi_id)
+        .where(PermintaanPenunjang.id == order_id)
+    )).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Pesanan laboratorium tidak ditemukan.")
+    return row
+
+
+@router.get("/laboratorium/{order_id}/spesimen", response_class=HTMLResponse)
+async def spesimen_lab(request: Request, order_id: int, user: User = Depends(pelaksana),
+                       db: AsyncSession = Depends(get_db)):
+    order, pasien, _, lokasi = await data_pesanan_lab(db, user, order_id)
+    akhir_tat = sebagai_utc(order.hasil_at) if order.hasil_at else datetime.now(UTC)
+    durasi = menit_berlalu(order.spesimen_diterima_at, akhir_tat)
+    return templates.TemplateResponse(
+        request=request, name="spesimen_laboratorium.html",
+        context={"active_menu": "worklist_laboratorium", "order": order, "pasien": pasien,
+                 "durasi_tat": durasi},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+TRANSISI_SPESIMEN = {
+    "diambil": (None, "ulang"),
+    "diterima": (None, "diambil"),
+    "ditolak": (None, "diambil", "diterima"),
+    "ulang": ("ditolak",),
+}
+
+
+@router.post("/laboratorium/{order_id}/spesimen", dependencies=[Depends(verify_csrf)])
+async def catat_spesimen_lab(
+    request: Request, order_id: int,
+    aksi: Annotated[Literal["diambil", "diterima", "ditolak", "ulang"], Form()],
+    versi: Annotated[int, Form(ge=0)],
+    identitas: Annotated[str, Form(max_length=80)] = "",
+    jenis_spesimen: Annotated[str, Form(max_length=80)] = "",
+    alasan: Annotated[str, Form(max_length=500)] = "",
+    user: User = Depends(pelaksana), db: AsyncSession = Depends(get_db),
+):
+    order, pasien, kunjungan, lokasi = await data_pesanan_lab(db, user, order_id, kunci=True)
+    riwayat = order.riwayat_spesimen or []
+    if order.status != "menunggu" or versi != len(riwayat) or order.spesimen_status not in TRANSISI_SPESIMEN[aksi]:
+        raise HTTPException(409, "Keadaan spesimen telah berubah. Muat ulang pesanan.")
+    aktif = await layanan_lokasi(db, kunjungan.lokasi_id)
+    if not aktif["laboratorium"]:
+        raise HTTPException(409, "Layanan laboratorium tidak aktif di lokasi ini.")
+    identitas, jenis_spesimen, alasan = identitas.strip(), jenis_spesimen.strip(), alasan.strip()
+    if aksi in ("diterima", "ditolak") and order.spesimen_status in ("diambil", "diterima"):
+        identitas = riwayat[-1]["identitas"]
+        jenis_spesimen = riwayat[-1]["jenis"]
+    if aksi != "ulang" and not (identitas and jenis_spesimen):
+        raise HTTPException(422, "Isi identitas dan jenis spesimen.")
+    if aksi == "ditolak" and not alasan:
+        raise HTTPException(422, "Isi alasan penolakan spesimen.")
+    if aksi in ("diambil", "diterima") and order.spesimen_status in (None, "ulang") and any(
+        entri["identitas"] == identitas for entri in riwayat
+    ):
+        raise HTTPException(422, "Gunakan identitas baru untuk spesimen pengganti.")
+    waktu = datetime.now(UTC)
+    order.spesimen_status = aksi
+    order.riwayat_spesimen = [*riwayat, {
+        "aksi": aksi, "identitas": identitas, "jenis": jenis_spesimen, "alasan": alasan,
+        "waktu": waktu.isoformat(), "petugas_id": user.id, "petugas": user.nama_lengkap,
+    }]
+    if aksi == "diterima":
+        order.spesimen_diterima_at = waktu
+        order.tat_target_menit = lokasi.tat_laboratorium_menit
+    elif aksi == "ditolak":
+        order.spesimen_diterima_at = None
+        order.tat_target_menit = None
+    await log(db, user, f"spesimen_{aksi}", "permintaan_penunjang", order_id, pasien.id,
+              request.client.host if request.client else None)
+    await db.commit()
+    return RedirectResponse(f"/penunjang/laboratorium/{order_id}/spesimen", status_code=303)
+
+
+@router.post("/laboratorium/{order_id}/notifikasi-kritis", dependencies=[Depends(verify_csrf)])
+async def catat_notifikasi_kritis(
+    request: Request, order_id: int, aksi: Annotated[Literal["hubungi", "konfirmasi"], Form()],
+    penerima: Annotated[str, Form(max_length=150)] = "",
+    catatan: Annotated[str, Form(max_length=500)] = "",
+    user: User = Depends(pelaksana), db: AsyncSession = Depends(get_db),
+):
+    order, pasien, _, _ = await data_pesanan_lab(db, user, order_id, kunci=True)
+    notifikasi = dict(order.notifikasi_kritis or {})
+    if not order.kritis_terbuka or (aksi == "konfirmasi") != bool(notifikasi.get("hubungi")):
+        raise HTTPException(409, "Tahap tindak lanjut sudah berubah.")
+    penerima = penerima.strip()
+    if aksi == "hubungi" and not penerima:
+        raise HTTPException(422, "Isi nama tenaga klinis yang dihubungi.")
+    notifikasi[aksi] = {
+        "waktu": datetime.now(UTC).isoformat(), "petugas": user.nama_lengkap, "petugas_id": user.id,
+        "penerima": penerima or notifikasi.get("hubungi", {}).get("penerima"), "catatan": catatan.strip(),
+    }
+    order.notifikasi_kritis = notifikasi
+    if aksi == "konfirmasi":
+        order.kritis_terbuka = False
+    await log(db, user, f"kritis_{aksi}", "permintaan_penunjang", order_id, pasien.id,
+              request.client.host if request.client else None)
+    await db.commit()
+    return RedirectResponse(f"/penunjang/laboratorium/{order_id}/spesimen", status_code=303)
+
+
 @router.get("/{jenis}/{order_id}/hasil", response_class=HTMLResponse)
 async def formulir_hasil(
     request: Request, jenis: Jenis, order_id: int,
@@ -244,9 +364,13 @@ async def formulir_hasil(
         raise HTTPException(404, "Permintaan penunjang tidak ditemukan.")
     if row.PermintaanPenunjang.status != "diproses":
         raise HTTPException(409, "Hasil dapat diisi saat pemeriksaan diproses.")
+    panel = []
+    if jenis == "laboratorium":
+        lokasi = await db.get(Lokasi, row.Kunjungan.lokasi_id)
+        panel = panel_pesanan(lokasi, row.PermintaanPenunjang.kode_pemeriksaan)
     return templates.TemplateResponse(
         request=request, name="hasil_penunjang.html",
-        context={"active_menu": jenis, "jenis": jenis, "order": row.PermintaanPenunjang, "pasien": row.Pasien},
+        context={"active_menu": jenis, "jenis": jenis, "order": row.PermintaanPenunjang, "pasien": row.Pasien, "panel_lab": panel},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -340,12 +464,37 @@ async def ubah_status(
 ):
     pastikan_pelaksana(user, jenis)
     isi = hasil.strip() if hasil else None
+    if jenis == "laboratorium":
+        order, _, _, lokasi = await data_pesanan_lab(db, user, order_id, kunci=True)
+        asal_diperlukan = "diproses" if status == "selesai" else "menunggu"
+        if order.status != asal_diperlukan:
+            raise HTTPException(409, "Status permintaan telah berubah. Muat ulang halaman.")
+        if order.spesimen_status not in (None, "diterima"):
+            raise HTTPException(409, "Terima spesimen sebelum memproses atau menerbitkan hasil.")
+        if status == "selesai":
+            form = await request.form()
+            parameter = hasil_parameter(form, panel_pesanan(lokasi, order.kode_pemeriksaan))
+            kritis = form.get("hasil_kritis") == "true" or any(item["kritis"] for item in parameter)
+            if parameter or kritis:
+                isi = "\n\n".join(filter(None, (
+                    "Hasil kritis · perlu komunikasi klinis" if kritis else "",
+                    ringkas_parameter(parameter), isi,
+                )))
+                if len(isi) > 5000:
+                    raise HTTPException(422, "Ringkas isian hasil hingga maksimal 5000 karakter.")
+                order.hasil_terstruktur = parameter
+                order.kritis_terbuka = kritis
     if status == "selesai" and not isi:
         raise HTTPException(422, "Isi hasil pemeriksaan sebelum menerbitkan.")
     if status == "diproses" and isi:
         raise HTTPException(422, "Hasil hanya dapat diterbitkan saat pemeriksaan selesai.")
     asal = "menunggu" if status == "diproses" else "diproses"
     await transisi(request, db, user, order_id, asal, status, jenis, hasil=isi or None)
+    if jenis == "laboratorium" and order.kritis_terbuka:
+        return RedirectResponse(f"/penunjang/laboratorium/{order_id}/spesimen", status_code=303)
+    if jenis == "laboratorium" and order.spesimen_status:
+        return RedirectResponse(f"/penunjang/laboratorium/{order_id}/hasil" if status == "diproses"
+                                else "/rawat-jalan?tampilan=laboratorium", status_code=303)
     return RedirectResponse(f"/penunjang/{jenis}", status_code=303)
 
 

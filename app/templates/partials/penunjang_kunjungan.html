@@ -38,7 +38,17 @@
             {% include "partials/informasi_penunjang.html" %}
           </td>
           <td class="pr-3">{{ waktu_kunjungan(order.dibuat_at) }}</td>
-          <td class="pr-3">{{ order.status|capitalize }}</td>
+          <td class="pr-3">
+            {{ order.status|capitalize }}
+            {% if order.spesimen_status %}
+            <span class="block text-xs text-ui-muted">Spesimen {{ 'perlu diambil ulang' if order.spesimen_status == 'ulang' else order.spesimen_status }}</span>
+            {% endif %}
+            {% if order.kritis_terbuka %}
+            <span class="block text-sm font-semibold text-red-800 dark:text-red-300">Hasil kritis · konfirmasi tertunda</span>
+            {% elif order.notifikasi_kritis and order.notifikasi_kritis.konfirmasi %}
+            <span class="block text-xs text-ui-muted">Penerimaan hasil kritis dikonfirmasi</span>
+            {% endif %}
+          </td>
           <td class="pr-3">
             {% if order.hasil is not none %}
             <details>

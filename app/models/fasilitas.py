@@ -29,6 +29,8 @@ class Lokasi(Base):
     kode: Mapped[str] = mapped_column(String(30))
     nama: Mapped[str] = mapped_column(String(100))
     aktif_laboratorium: Mapped[bool | None]
+    tat_laboratorium_menit: Mapped[int | None]
+    panel_laboratorium: Mapped[dict | None] = mapped_column(JSON)
     aktif_radiologi: Mapped[bool | None]
     aktif_farmasi: Mapped[bool | None]
 

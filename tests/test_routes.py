@@ -1723,6 +1723,146 @@ def test_saran_icd_triase_mencari_gejala_indonesia_di_katalog_icd10(env, monkeyp
     }).status_code == 303
 
 
+def test_laboratorium_spesimen_hasil_kritis_dan_tat(env):
+    from datetime import UTC, datetime, timedelta
+    from app.models import KatalogPemeriksaan
+
+    async def seed():
+        async with env["Session"]() as db:
+            visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"], unit_layanan_id=env["unit"], status="diperiksa")
+            peminta = await db.scalar(select(User).where(User.username == "dokter"))
+            db.add_all([visit, KatalogPemeriksaan(jenis="laboratorium", kode="PANEL-UJI", nama="Panel sintetis")])
+            await db.flush()
+            order = PermintaanPenunjang(kunjungan_id=visit.id, peminta_id=peminta.id, jenis="laboratorium",
+                                         kode_pemeriksaan="PANEL-UJI", pemeriksaan="Panel sintetis")
+            db.add(order)
+            await db.commit()
+            return order.id
+
+    order_id = asyncio.run(seed())
+    admin, dokter = client(), client()
+    login(admin, "admin")
+    login(dokter, "dokter")
+    token = csrf_of(admin, "/fasilitas")
+    config = f"/fasilitas/lokasi/{env['lokasi']}/laboratorium"
+    payload = {"csrf_token": token, "tat_menit": 15, "kode_panel": "PANEL-UJI",
+               "parameter_panel": "Parameter sintetis|unit|2–5|1|7"}
+    assert admin.post(config, data=payload).status_code == 303
+    assert admin.post(config, data={**payload, "parameter_panel": "Uji|unit||8|1"}).status_code == 422
+
+    base = f"/penunjang/laboratorium/{order_id}"
+    sampel = f"{base}/spesimen"
+    assert dokter.get(sampel).status_code == 403
+    assert admin.get(sampel).status_code == 200
+    catat = {"csrf_token": token, "identitas": "SAMPEL-1", "jenis_spesimen": "Spesimen sintetis"}
+    assert admin.post(sampel, data={**catat, "aksi": "diambil", "versi": 0}).status_code == 303
+    assert admin.post(sampel, data={**catat, "aksi": "diambil", "versi": 0}).status_code == 409
+    assert admin.post(sampel, data={**catat, "aksi": "ditolak", "versi": 1}).status_code == 422
+    assert admin.post(sampel, data={**catat, "aksi": "ditolak", "versi": 1,
+                                   "alasan": "Wadah uji tidak utuh"}).status_code == 303
+    mulai = {"csrf_token": token, "status": "diproses"}
+    assert admin.post(f"{base}/status", data=mulai).status_code == 409
+    assert admin.post(sampel, data={**catat, "aksi": "ulang", "versi": 2}).status_code == 303
+    assert admin.post(sampel, data={**catat, "aksi": "diambil", "versi": 3}).status_code == 422
+    assert admin.post(sampel, data={**catat, "identitas": "SAMPEL-2", "aksi": "diambil", "versi": 3}).status_code == 303
+    assert admin.post(sampel, data={"csrf_token": token, "aksi": "diterima", "versi": 4}).status_code == 303
+    assert "Wadah uji tidak utuh" in admin.get(sampel).text
+
+    async def geser_tat():
+        async with env["Session"]() as db:
+            order = await db.get(PermintaanPenunjang, order_id)
+            order.spesimen_diterima_at = datetime.now(UTC) - timedelta(minutes=16)
+            await db.commit()
+
+    asyncio.run(geser_tat())
+    assert admin.post(config, data={**payload, "tat_menit": 60}).status_code == 303
+    worklist = "/rawat-jalan/tabel?tampilan=laboratorium&tat=lewat"
+    assert f'id="worklist-lab-{order_id}"' in admin.get(worklist).text
+    assert admin.post(f"{base}/status", data=mulai).headers["location"] == f"{base}/hasil"
+    assert "Parameter sintetis" in admin.get(f"{base}/hasil").text
+    hasil = {"csrf_token": token, "status": "selesai", "parameter_hasil": "Parameter sintetis",
+             "nilai_hasil": "0,5", "satuan_hasil": "nilai disunting", "rujukan_hasil": "", "catatan_hasil": "Catatan uji"}
+    assert admin.post(f"{base}/status", data=hasil).headers["location"] == sampel
+    order, = db_rows(env, select(PermintaanPenunjang).where(PermintaanPenunjang.id == order_id))
+    assert order.tat_target_menit == 15 and order.kritis_terbuka
+    assert order.hasil_terstruktur[0]["satuan"] == "unit" and order.hasil_terstruktur[0]["kritis"]
+    assert "Tindak lanjuti hasil kritis" in admin.get(worklist).text
+    konfirmasi = {"csrf_token": token, "aksi": "konfirmasi", "catatan": "Dikonfirmasi melalui telepon"}
+    assert admin.post(f"{base}/notifikasi-kritis", data=konfirmasi).status_code == 409
+    assert admin.post(f"{base}/notifikasi-kritis", data={**konfirmasi, "aksi": "hubungi", "penerima": "Dokter Uji"}).status_code == 303
+    assert admin.post(f"{base}/notifikasi-kritis", data=konfirmasi).status_code == 303
+    assert f'id="worklist-lab-{order_id}"' not in admin.get(worklist).text
+    assert "Dikonfirmasi melalui telepon" in admin.get(sampel).text
+    assert admin.post(f"{base}/notifikasi-kritis", data=konfirmasi).status_code == 409
+
+
+def test_worklist_laboratorium_memisahkan_pesanan_dan_membatasi_cakupan(env, monkeypatch):
+    from app.database import settings
+    from app.models import AksesUnitPetugas, AdmisiRawatInap, TempatTidur
+
+    async def seed():
+        async with env["Session"]() as db:
+            lokasi = await db.get(Lokasi, env["lokasi"])
+            lokasi_lain = Lokasi(organisasi_id=lokasi.organisasi_id, kode="NONLAB", nama="Lokasi nonaktif",
+                                 aktif_laboratorium=False)
+            bangsal = UnitLayanan(lokasi_id=lokasi.id, kode="INAPLAB", nama="Bangsal Worklist", jenis="rawat_inap")
+            lab = User(username="lab-worklist", nama_lengkap="Petugas Worklist", role=Role.LABORATORIUM,
+                       password_hash=auth.hash_password(PW))
+            db.add_all([lokasi_lain, bangsal, lab])
+            await db.flush()
+            unit_lain = UnitLayanan(lokasi_id=lokasi_lain.id, kode="POLINONLAB", nama="Poli nonaktif")
+            bed = TempatTidur(unit_id=bangsal.id, kode="BED-LAB")
+            db.add_all([unit_lain, bed, AksesUnitPetugas(user_id=lab.id, unit_layanan_id=bangsal.id)])
+            await db.flush()
+            inap = Kunjungan(pasien_id=env["p1"], lokasi_id=lokasi.id, unit_layanan_id=bangsal.id,
+                             jenis="rawat_inap", kelas_encounter="IMP", status="diperiksa")
+            luar = Kunjungan(pasien_id=env["p2"], lokasi_id=lokasi.id, unit_layanan_id=env["unit"], status="diperiksa")
+            nonaktif = Kunjungan(pasien_id=env["p2"], lokasi_id=lokasi_lain.id, unit_layanan_id=unit_lain.id, status="diperiksa")
+            peminta = await db.scalar(select(User).where(User.username == "dokter"))
+            db.add_all([inap, luar, nonaktif])
+            await db.flush()
+            db.add(AdmisiRawatInap(kunjungan_id=inap.id, pasien_id=inap.pasien_id, tempat_tidur_id=bed.id))
+            orders = [PermintaanPenunjang(kunjungan_id=inap.id, peminta_id=peminta.id,
+                                         jenis="laboratorium", pemeriksaan=f"Uji independen {nomor}")
+                      for nomor in range(1, 52)]
+            db.add_all(orders + [
+                PermintaanPenunjang(kunjungan_id=luar.id, peminta_id=peminta.id, jenis="laboratorium", pemeriksaan="Di luar unit"),
+                PermintaanPenunjang(kunjungan_id=nonaktif.id, peminta_id=peminta.id, jenis="laboratorium", pemeriksaan="Layanan nonaktif"),
+                PermintaanPenunjang(kunjungan_id=inap.id, peminta_id=peminta.id, jenis="radiologi", pemeriksaan="Bukan worklist lab"),
+            ])
+            await db.commit()
+            return bangsal.id, lokasi_lain.id, orders[0].id, orders[1].id, orders[-1].id
+
+    unit, lokasi_nonaktif, pertama, kedua, terakhir = asyncio.run(seed())
+    monkeypatch.setattr(settings, "batasi_akses_unit", True)
+    lab, admin, dokter = client(), client(), client()
+    assert login(lab, "lab-worklist").headers["location"] == "/rawat-jalan?tampilan=laboratorium"
+    login(admin, "admin")
+    login(dokter, "dokter")
+    path = "/rawat-jalan?tampilan=laboratorium"
+    fragmen = "/rawat-jalan/tabel?tampilan=laboratorium"
+    page = lab.get(f"{path}&lokasi_id=0&unit_id={unit}")
+    assert page.status_code == 200
+    assert page.text.count('id="worklist-lab-') == 50
+    assert "51 pesanan laboratorium aktif" in page.text and "BED-LAB" in page.text
+    assert "Di luar unit" not in page.text and "Bukan worklist lab" not in page.text
+    next_page = lab.get(f"{fragmen}&unit_id={unit}&halaman=2").text
+    assert f'id="worklist-lab-{terakhir}"' in next_page and f'id="worklist-lab-{pertama}"' not in next_page
+    assert lab.get(f"{fragmen}&unit_id={env['unit']}").status_code == 404
+    assert admin.get(f"{fragmen}&lokasi_id={lokasi_nonaktif}").status_code == 404
+    assert "Layanan nonaktif" not in admin.get(path).text
+    assert dokter.get(fragmen).status_code == 403 and lab.get("/rawat-jalan").status_code == 403
+
+    csrf = csrf_of(lab, path)
+    proses = f"/penunjang/laboratorium/{pertama}/status"
+    assert lab.post(proses, data={"csrf_token": csrf, "status": "diproses"}).status_code == 303
+    assert f"/penunjang/laboratorium/{pertama}/hasil" in lab.get(fragmen).text
+    assert lab.post(proses, data={"csrf_token": csrf, "status": "selesai", "hasil": "Hasil uji"}).status_code == 303
+    sesudah = lab.get(fragmen).text
+    assert f'id="worklist-lab-{pertama}"' not in sesudah and f'id="worklist-lab-{kedua}"' in sesudah
+    assert f'id="pesanan-{pertama}"' in lab.get("/penunjang/laboratorium?riwayat=true").text
+
+
 def test_penunjang_routes_to_service_and_reports_parallel_progress(env, monkeypatch):
     from app.database import settings
 

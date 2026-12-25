@@ -111,6 +111,24 @@
                   {% endfor %}
                   <button class="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white">Simpan layanan</button>
                 </form>
+                <details class="mt-3">
+                  <summary class="cursor-pointer font-medium">Pengaturan laboratorium</summary>
+                  <form action="/fasilitas/lokasi/{{ item.id }}/laboratorium" method="post" class="mt-2 grid gap-2 text-sm">
+                    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+                    <label class="grid gap-1">Target TAT (menit)
+                      <input name="tat_menit" type="number" min="1" max="10080" value="{{ item.tat_laboratorium_menit or '' }}" class="w-40 rounded-lg border border-ui-control-line p-2">
+                    </label>
+                    <p class="text-ui-muted">Dihitung sejak spesimen diterima sampai hasil diterbitkan. Kosongkan bila belum ada target.</p>
+                    <label class="grid gap-1">Kode panel dari katalog laboratorium
+                      <input name="kode_panel" maxlength="40" value="{{ item.panel_laboratorium.kode if item.panel_laboratorium else '' }}" class="w-64 max-w-full rounded-lg border border-ui-control-line p-2">
+                    </label>
+                    <label class="grid gap-1">Parameter panel · satu per baris
+                      <textarea name="parameter_panel" rows="5" maxlength="6000" class="rounded-lg border border-ui-control-line p-2">{% if item.panel_laboratorium %}{% for p in item.panel_laboratorium.parameter %}{{ p.nama }}|{{ p.satuan }}|{{ p.rujukan }}|{{ p.bawah }}|{{ p.atas }}{{ '\n' if not loop.last }}{% endfor %}{% endif %}</textarea>
+                    </label>
+                    <p class="text-ui-muted">Gunakan urutan nama | satuan | rentang rujukan | batas kritis bawah | batas kritis atas. Batas kritis bersifat opsional.</p>
+                    <button class="w-fit rounded-lg bg-ui-action px-3 py-2 font-semibold text-ui-on-action">Simpan pengaturan laboratorium</button>
+                  </form>
+                </details>
               </details>
             </td>
           </tr>
