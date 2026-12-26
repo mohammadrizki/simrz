@@ -1731,7 +1731,8 @@ def test_laboratorium_spesimen_hasil_kritis_dan_tat(env):
         async with env["Session"]() as db:
             visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"], unit_layanan_id=env["unit"], status="diperiksa")
             peminta = await db.scalar(select(User).where(User.username == "dokter"))
-            db.add_all([visit, KatalogPemeriksaan(jenis="laboratorium", kode="PANEL-UJI", nama="Panel sintetis")])
+            db.add_all([visit, KatalogPemeriksaan(jenis="laboratorium", kode="PANEL-UJI", nama="Panel sintetis"),
+                        KatalogPemeriksaan(jenis="laboratorium", kode="PANEL-BARU", nama="Panel tambahan")])
             await db.flush()
             order = PermintaanPenunjang(kunjungan_id=visit.id, peminta_id=peminta.id, jenis="laboratorium",
                                          kode_pemeriksaan="PANEL-UJI", pemeriksaan="Panel sintetis")
@@ -1745,10 +1746,68 @@ def test_laboratorium_spesimen_hasil_kritis_dan_tat(env):
     login(dokter, "dokter")
     token = csrf_of(admin, "/fasilitas")
     config = f"/fasilitas/lokasi/{env['lokasi']}/laboratorium"
+    master = "/fasilitas/parameter-laboratorium"
+    warna = {"csrf_token": token, "kode": "URN-WARNA", "nama": "Warna urine", "urutan": 90,
+             "tipe": "deskriptif", "tampilan": "ringkas", "metode": "Observasi visual", "rujukan": "Kuning",
+             "variasi_rujukan": "true", "editor_variasi": "baris",
+             "variasi_kelamin": ["*", "*"], "variasi_satuan": ["jam", "jam"],
+             "variasi_minimum": ["0", "0"], "variasi_maksimum": ["24", "48"],
+             "variasi_nilai": ["Referensi uji usia jam", "Referensi uji prioritas kedua"]}
+    assert dokter.get(master).status_code == 403
+    assert admin.post(master, data=warna).status_code == 303
+    assert admin.post(master, data=warna).status_code == 409
+    assert "Variasi rujukan" in admin.get(master).text
+    editor = admin.get(master, params={"edit": "URN-WARNA"}).text
+    assert 'name="variasi_kelamin"' in editor and 'name="variasi_satuan"' in editor
+    assert 'name="aturan_variasi"' not in editor
+    assert editor.index("Referensi uji usia jam") < editor.index("Referensi uji prioritas kedua")
+    assert admin.post(master, data={**warna, "kode": "INVALID", "variasi_maksimum": ["0", "48"]}).status_code == 422
+    assert admin.post(master, data={**warna, "kode": "GDT", "nama": "Gambaran darah tepi", "urutan": 60,
+                                   "tampilan": "narasi", "metode": "Mikroskopi uji", "rujukan": "", "variasi_rujukan": "false"}).status_code == 303
+    assert "Observasi visual" in admin.get(master, params={"q": "warna"}).text
     payload = {"csrf_token": token, "tat_menit": 15, "kode_panel": "PANEL-UJI",
-               "parameter_panel": "Parameter sintetis|unit|2–5|1|7"}
+               "parameter_panel": (
+                   "Parameter sintetis|unit|2–5|1|7|kuantitatif\n"
+                   "Penanda Kualitatif|||||kualitatif\n"
+                   "Derajat A|||||kualitatif\n"
+                   "Derajat B|||||kualitatif\n"
+                   "@GDT\n"
+                   "@URN-WARNA|50"
+               )}
     assert admin.post(config, data=payload).status_code == 303
+    tabel_master = admin.get(master).text
+    assert 'id="baris-editor-lab"' not in tabel_master and 'data-panel-laboratorium="PANEL-UJI"' in tabel_master
+    for mode, action in (("parameter", master), ("panel", f"{master}/panel")):
+        halaman = admin.get(master, params={"tambah": mode}).text
+        editor = halaman.split('<tr id="baris-editor-lab"', 1)[1].split("</tr>", 1)[0]
+        assert f'action="{action}"' in editor
+    panel_baru = {"csrf_token": token, "lokasi_id": env["lokasi"], "kode_panel": "PANEL-BARU",
+                  "kode_parameter": ["URN-WARNA", "GDT"], "urutan_parameter": ["20", ""]}
+    assert admin.post(f"{master}/panel", data=panel_baru).status_code == 303
+    assert admin.post(f"{master}/panel", data=panel_baru).status_code == 409
+    assert admin.post(f"{master}/panel", data={**panel_baru, "kode_panel": "PANEL-UJI"}).status_code == 409
+    page_master = admin.get(master, params={"q": "Panel tambahan"}).text
+    assert 'data-panel-laboratorium="PANEL-BARU"' in page_master and 'data-panel-laboratorium="PANEL-UJI"' not in page_master
+    from app.models import PanelLaboratorium
+    panel_record, = db_rows(env, select(PanelLaboratorium))
+    edit_panel = admin.get(master, params={"edit_panel": panel_record.id}).text
+    assert 'name="kode_parameter"' in edit_panel and 'value="URN-WARNA"' in edit_panel
+    assert admin.post(f"{master}/panel", data={**panel_baru, "id_panel": panel_record.id,
+                                                "urutan_parameter": ["10", ""]}).status_code == 303
+
+    async def cek_panel():
+        from app.services.laboratorium import panel_pesanan
+        async with env["Session"]() as db:
+            lokasi = await db.get(Lokasi, env["lokasi"])
+            panel_baru = await panel_pesanan(db, lokasi, "PANEL-BARU")
+            panel_lama = await panel_pesanan(db, lokasi, "PANEL-UJI")
+            assert [item["kode_master"] for item in panel_baru] == ["URN-WARNA", "GDT"]
+            assert len(panel_lama) == 6
+
+    asyncio.run(cek_panel())
+    assert admin.post(config, data={**payload, "parameter_panel": "@KODE-TIDAK-ADA"}).status_code == 422
     assert admin.post(config, data={**payload, "parameter_panel": "Uji|unit||8|1"}).status_code == 422
+    assert admin.post(config, data={**payload, "parameter_panel": "Uji|||1||kualitatif"}).status_code == 422
 
     base = f"/penunjang/laboratorium/{order_id}"
     sampel = f"{base}/spesimen"
@@ -1779,14 +1838,60 @@ def test_laboratorium_spesimen_hasil_kritis_dan_tat(env):
     worklist = "/rawat-jalan/tabel?tampilan=laboratorium&tat=lewat"
     assert f'id="worklist-lab-{order_id}"' in admin.get(worklist).text
     assert admin.post(f"{base}/status", data=mulai).headers["location"] == f"{base}/hasil"
-    assert "Parameter sintetis" in admin.get(f"{base}/hasil").text
-    hasil = {"csrf_token": token, "status": "selesai", "parameter_hasil": "Parameter sintetis",
-             "nilai_hasil": "0,5", "satuan_hasil": "nilai disunting", "rujukan_hasil": "", "catatan_hasil": "Catatan uji"}
+    halaman_hasil = admin.get(f"{base}/hasil").text
+    assert "Parameter sintetis" in halaman_hasil and "usia_jam_lab" in halaman_hasil
+    assert halaman_hasil.count("data-baris-hasil-lab") == 6
+    assert 'inputmode="decimal" aria-label="Hasil Parameter sintetis"' in halaman_hasil
+    assert 'rows="4" aria-label="Hasil Gambaran darah tepi"' in halaman_hasil
+    uraian = "Gambaran sintetis baris satu.\nGambaran sintetis baris dua."
+    tipe = ["kuantitatif", "kualitatif", "kualitatif", "kualitatif", "deskriptif", "deskriptif"]
+    hasil = {"csrf_token": token, "status": "selesai",
+             "parameter_hasil": ["Parameter sintetis", "Penanda Kualitatif", "Derajat A", "Derajat B", "Warna urine", "Gambaran darah tepi"],
+             "tipe_hasil": tipe, "nilai_hasil": ["0,5", "Negatif", "+2", "2+", "Kuning", uraian],
+             "satuan_hasil": ["nilai disunting", "", "", "", "", ""], "rujukan_hasil": [""] * 6,
+             "catatan_hasil": ["Catatan uji", "", "", "", "", ""], "hasil": "Catatan tambahan independen",
+             "usia_jam_lab": 15}
+    invalid = {**hasil, "nilai_hasil": ["Negatif", "Negatif", "+2", "2+", "Kuning", uraian]}
+    assert admin.post(f"{base}/status", data=invalid).status_code == 422
+    peringatan = admin.post(f"{base}/status", data=invalid, headers={"Accept": "text/html"})
+    assert peringatan.status_code == 422 and peringatan.headers["cache-control"] == "no-store"
+    assert 'role="alert"' in peringatan.text and "Hasil belum diterbitkan" in peringatan.text
+    assert 'aria-invalid="true" aria-describedby="galat-hasil-0" autofocus' in peringatan.text
+    assert "Parameter sintetis harus diisi dengan angka" in peringatan.text
+    assert 'value="+2"' in peringatan.text and 'value="15"' in peringatan.text and uraian in peringatan.text
     assert admin.post(f"{base}/status", data=hasil).headers["location"] == sampel
     order, = db_rows(env, select(PermintaanPenunjang).where(PermintaanPenunjang.id == order_id))
     assert order.tat_target_menit == 15 and order.kritis_terbuka
     assert order.hasil_terstruktur[0]["satuan"] == "unit" and order.hasil_terstruktur[0]["kritis"]
+    assert order.hasil_terstruktur[0]["nilai_numerik"] == "0.5"
+    assert [item["tipe"] for item in order.hasil_terstruktur] == tipe
+    assert [item["nilai"] for item in order.hasil_terstruktur[1:]] == ["Negatif", "+2", "2+", "Kuning", uraian]
+    assert all("nilai_numerik" not in item and not item["kritis"] for item in order.hasil_terstruktur[1:])
+    assert uraian in order.hasil
+    assert order.hasil_terstruktur[-2]["urutan"] == 50
+    assert order.hasil_terstruktur[-1]["urutan"] == 60
+    assert order.hasil_terstruktur[-2]["metode"] == "Observasi visual"
+    assert order.hasil_terstruktur[-2]["rujukan"] == "Referensi uji usia jam"
+    assert order.hasil_terstruktur[-2]["sumber_rujukan"]["usia"] == 15
+    assert admin.post(f"{master}/GDT/urutan", data={"csrf_token": token, "urutan": 1}).status_code == 303
+    master_page = admin.get(master).text
+    assert master_page.index("Gambaran darah tepi") < master_page.index("Warna urine")
+    for alamat in (
+        f"{base}/amendemen",
+        f"/pasien/{env['p1']}?kunjungan_id={order.kunjungan_id}",
+    ):
+        page = admin.get(alamat).text
+        tabel = page.split('aria-label="Hasil laboratorium ringkas"', 1)[1].split("</table>", 1)[0]
+        assert all(teks in tabel for teks in ("0,5", "Negatif", "+2", "2+", "Warna urine", "Kuning"))
+        assert "Gambaran darah tepi" not in tabel
+        narasi = page.split("data-hasil-lab-narasi", 1)[1].split("</section>", 1)[0]
+        assert "Gambaran darah tepi" in narasi and uraian in narasi
+        assert "Observasi visual" in tabel and "Mikroskopi uji" in narasi
+        assert "Referensi uji usia jam" in tabel and "15 jam" in tabel
+        assert page.index("Warna urine") < page.index("data-hasil-lab-narasi")
+        assert "Narasi tambahan" in page and "Catatan tambahan independen" in page
     assert "Tindak lanjuti hasil kritis" in admin.get(worklist).text
+    assert "Tindak lanjuti hasil kritis" in admin.get(f"{worklist}&tahap_lab=tindak_lanjut_kritis").text
     konfirmasi = {"csrf_token": token, "aksi": "konfirmasi", "catatan": "Dikonfirmasi melalui telepon"}
     assert admin.post(f"{base}/notifikasi-kritis", data=konfirmasi).status_code == 409
     assert admin.post(f"{base}/notifikasi-kritis", data={**konfirmasi, "aksi": "hubungi", "penerima": "Dokter Uji"}).status_code == 303
@@ -1794,6 +1899,340 @@ def test_laboratorium_spesimen_hasil_kritis_dan_tat(env):
     assert f'id="worklist-lab-{order_id}"' not in admin.get(worklist).text
     assert "Dikonfirmasi melalui telepon" in admin.get(sampel).text
     assert admin.post(f"{base}/notifikasi-kritis", data=konfirmasi).status_code == 409
+
+
+def test_label_spesimen_otomatis_hanya_setelah_diterima(env):
+    from app.models import KatalogPemeriksaan, PanelLaboratorium
+
+    async def seed():
+        async with env["Session"]() as db:
+            visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"],
+                              unit_layanan_id=env["unit"], status="diperiksa")
+            peminta = await db.scalar(select(User).where(User.username == "dokter"))
+            db.add(visit)
+            definisi = [
+                ("CBC-UJI", "Darah lengkap", "Darah utuh", "258580003"),
+                ("URIN-UJI", "Urinalisis", "Urine", "122575003"),
+            ]
+            db.add_all(KatalogPemeriksaan(jenis="laboratorium", kode=kode, nama=nama)
+                       for kode, nama, _, _ in definisi)
+            await db.flush()
+            orders = []
+            for kode, nama, sampel, snomed in definisi:
+                db.add(PanelLaboratorium(lokasi_id=env["lokasi"], kode=kode, jenis="laboratorium", parameter=[],
+                                         pengaturan={"sampel": sampel, "sampel_coding": {
+                                             "system": "http://snomed.info/sct", "code": snomed, "display": sampel,
+                                         }}))
+                order = PermintaanPenunjang(kunjungan_id=visit.id, peminta_id=peminta.id,
+                                            jenis="laboratorium", kode_pemeriksaan=kode, pemeriksaan=nama)
+                db.add(order)
+                orders.append(order)
+            await db.commit()
+            return [item.id for item in orders]
+
+    darah, urine = asyncio.run(seed())
+    admin, dokter = client(), client()
+    login(admin, "admin")
+    login(dokter, "dokter")
+    base = f"/penunjang/laboratorium/{darah}/spesimen"
+    label = f"{base}/label?semua=true"
+    id_darah, id_urine = f"SP-{darah}-1", f"SP-{urine}-1"
+    token = csrf_of(admin, base)
+    page = admin.get(base).text
+    assert f'value="{id_darah}"' in page and 'value="258580003"' in page and id_urine in page
+    preview = admin.get(label)
+    assert preview.headers["cache-control"] == "no-store"
+    assert all(value in preview.text for value in (id_darah, id_urine, "Darah utuh", "Urine"))
+    assert "<svg" not in preview.text and "Cetak stiker" not in preview.text
+    assert dokter.get(label).status_code == 403
+
+    payload = {"csrf_token": token, "versi": 0, "aksi": "diambil", "spesimen_snomed": "122554006"}
+    assert admin.post(base, data={**payload, "identitas": id_urine}).status_code == 422
+    assert admin.post(base, data=payload).status_code == 303
+    assert admin.post(base, data=payload).status_code == 409
+    assert "<svg" not in admin.get(label).text
+    assert admin.post(base, data={"csrf_token": token, "versi": 1, "aksi": "diterima"}).status_code == 303
+    siap = admin.get(label).text
+    assert siap.count("<svg") == 1 and f'aria-label="Barcode {id_darah}"' in siap
+    assert f"<strong>{id_darah}</strong>" in siap and "· Darah kapiler</span>" in siap and id_urine in siap
+    assert "@page { size: 40mm 20mm; margin: 0; }" in siap
+    assert "@page { size: 50mm 25mm; margin: 0; }" in admin.get(f"{label}&ukuran=pot").text
+    assert "@page { size: 60mm 30mm; margin: 0; }" in admin.get(f"{label}&ukuran=wadah").text
+    assert admin.get(f"{label}&ukuran=invalid").status_code == 422
+    assert f'aria-label="Barcode {id_urine}"' not in siap
+    assert admin.post(base, data={"csrf_token": token, "versi": 2, "aksi": "ditolak", "alasan": "Sampel uji"}).status_code == 303
+    assert "<svg" not in admin.get(label).text
+    assert admin.post(base, data={"csrf_token": token, "versi": 3, "aksi": "ulang"}).status_code == 303
+    assert f'SP-{darah}-5' in admin.get(base).text
+
+
+def test_master_laboratorium_menyimpan_tiga_tipe_tarif(env):
+    from app.models import KatalogPemeriksaan, PanelLaboratorium, ParameterLaboratorium
+    from app.services.laboratorium import panel_pesanan, persyaratan_spesimen
+
+    admin = client()
+    login(admin, "admin")
+    master = "/fasilitas/parameter-laboratorium"
+    token = csrf_of(admin, master)
+    tunggal = {"csrf_token": token, "kode": "LAB-TUNGGAL", "nama": "Pemeriksaan sintetis tunggal",
+               "tipe": "kuantitatif", "urutan": 7, "satuan": "unit", "metode": "Metode uji",
+               "rujukan": "Rujukan uji", "pengerjaan": "rujuk", "loinc": "1234-5",
+               "tarif": 20000, "daftarkan_pemeriksaan": "true", "sampel": "Sampel uji tunggal", "tat_menit": 35}
+    assert admin.post(master, data=tunggal).status_code == 303
+    assert admin.post(master, data={**tunggal, "kode": "INVALID", "loinc": "12345"}).status_code == 422
+    item, = db_rows(env, select(ParameterLaboratorium).where(ParameterLaboratorium.kode == "LAB-TUNGGAL"))
+    assert item.definisi["tarif"] == 20000 and item.definisi["pengerjaan"] == "rujuk"
+    assert item.definisi["loinc"] == "1234-5"
+    assert item.definisi["sampel"] == "Sampel uji tunggal" and item.definisi["tat_menit"] == 35
+    assert db_rows(env, select(KatalogPemeriksaan).where(KatalogPemeriksaan.kode == "LAB-TUNGGAL"))
+
+    umum = {"csrf_token": token, "lokasi_id": env["lokasi"], "kode_parameter": ["LAB-TUNGGAL"],
+            "urutan_parameter": [""], "urutan_tampil": 25, "pengerjaan": "internal"}
+    panel = f"{master}/panel"
+    assert admin.post(panel, data={**umum, "kode_panel": "LAB-PAKET", "nama_panel": "Panel sintetis sekali tarif",
+                                   "tipe_tagihan": "panel_tarif_tunggal", "tarif": 30000}).status_code == 303
+    assert admin.post(master, data={**tunggal, "kode": "LAB-LIPID", "nama": "Lipid sintetis",
+                                    "daftarkan_pemeriksaan": "false"}).status_code == 303
+    per_item = {**umum, "kode_parameter": ["LAB-LIPID"], "kode_panel": "LAB-RINCI", "nama_panel": "Panel sintetis per parameter",
+                "tipe_tagihan": "panel_tarif_per_parameter", "tarif_parameter": [27000],
+                "sampel_snomed": "119364003", "tat_menit": 90}
+    assert admin.post(panel, data={**per_item, "tarif_parameter": [""]}).status_code == 422
+    assert admin.post(panel, data={**per_item, "tarif": 25000}).status_code == 422
+    assert admin.post(panel, data={**per_item, "sampel_snomed": "99999"}).status_code == 422
+    assert admin.post(panel, data=per_item).status_code == 303
+    rows = db_rows(env, select(PanelLaboratorium).order_by(PanelLaboratorium.kode))
+    assert rows[0].pengaturan["tarif"] == 30000 and "tarif" not in rows[0].parameter[0]
+    assert rows[1].pengaturan["tarif"] is None and rows[1].parameter[0]["tarif"] == 27000
+    assert rows[1].pengaturan["sampel"] == "Serum" and rows[1].pengaturan["tat_menit"] == 90
+    assert rows[1].pengaturan["sampel_coding"] == {
+        "system": "http://snomed.info/sct", "code": "119364003", "display": "Serum specimen",
+    }
+
+    html = admin.get(master).text
+    kepala = html.split('<thead', 1)[1].split('</thead>', 1)[0]
+    assert kepala.count('scope="col"') == 4 and ("Sampel &amp; TAT" in kepala or "Sampel & TAT" in kepala)
+    assert all(teks in html for teks in ("Sampel uji tunggal", "Serum", "119364003", "35 menit", "90 menit", "LOINC"))
+    assert all(teks in html for teks in ("Panel tarif tunggal", "Panel tarif per parameter", "Rujuk",
+                                        "Rp 20.000", "Rp 27.000", "Rp 30.000"))
+    editor = admin.get(master, params={"tambah": "parameter"}).text.split('<tr id="baris-editor-lab"', 1)[1].split("</tr>", 1)[0]
+    assert editor.count("<td") == 4 and 'name="sampel_snomed"' in editor and 'name="tat_menit"' in editor
+
+    async def cek_katalog():
+        async with env["Session"]() as db:
+            lokasi = await db.get(Lokasi, env["lokasi"])
+            lokasi.tat_laboratorium_menit = 25
+            satu = await panel_pesanan(db, lokasi, "LAB-TUNGGAL")
+            panel = await panel_pesanan(db, lokasi, "LAB-RINCI")
+            assert len(satu) == 1 and satu[0]["nama"] == "Pemeriksaan sintetis tunggal"
+            assert panel[0]["nama"] == "Lipid sintetis"
+            assert await persyaratan_spesimen(db, lokasi, "LAB-TUNGGAL") == ("Sampel uji tunggal", 35, None)
+            assert await persyaratan_spesimen(db, lokasi, "LAB-PAKET") == ("", 25, None)
+            visit = Kunjungan(pasien_id=env["p1"], lokasi_id=lokasi.id, unit_layanan_id=env["unit"], status="diperiksa")
+            peminta = await db.scalar(select(User).where(User.username == "dokter"))
+            db.add(visit)
+            await db.flush()
+            order = PermintaanPenunjang(kunjungan_id=visit.id, peminta_id=peminta.id, jenis="laboratorium",
+                                        kode_pemeriksaan="LAB-RINCI", pemeriksaan="Panel sintetis per parameter")
+            db.add(order)
+            await db.commit()
+            return order.id
+
+    order_id = asyncio.run(cek_katalog())
+    order_lama, = db_rows(env, select(PermintaanPenunjang).where(PermintaanPenunjang.id == order_id))
+    kunjungan_id = order_lama.kunjungan_id
+    pencarian = {"csrf_token": token, "jenis": "laboratorium", "kunjungan_id": kunjungan_id}
+    api = "/penunjang/katalog"
+    assert admin.post(api, data={**pencarian, "q": "LAB-TUNGGAL"}).json() == []
+    assert admin.post(api, data={**pencarian, "q": "LAB-PAKET"}).json() == [
+        {"kode": "LAB-PAKET", "nama": "Panel sintetis sekali tarif"},
+    ]
+    assert admin.post(f"/penunjang/kunjungan/{kunjungan_id}", data={
+        **pencarian, "kode_pemeriksaan": "LAB-TUNGGAL",
+        "pemeriksaan": "Pemeriksaan sintetis tunggal",
+    }).status_code == 422
+    assert admin.post(api, data={**pencarian, "q": "Lipid"}).json() == [
+        {"kode": "LAB-LIPID", "nama": "Lipid sintetis"},
+    ]
+    order_url = f"/penunjang/kunjungan/{kunjungan_id}"
+    assert admin.post(order_url, data={
+        **pencarian, "kode_pemeriksaan": "LAB-LIPID", "pemeriksaan": "Lipid sintetis",
+    }).status_code == 303
+    from uuid import uuid4
+
+    assert admin.post(f"{order_url}/soap", headers={"X-CSRF-Token": token}, json={
+        "id_permintaan": str(uuid4()),
+        "item": [{"jenis": "laboratorium", "kode": "LAB-LIPID", "nama": "Lipid sintetis"}],
+    }).status_code == 201
+    komponen = db_rows(env, select(PermintaanPenunjang).where(PermintaanPenunjang.kode_pemeriksaan == "LAB-LIPID"))
+    assert len(komponen) == 2
+    assert all(item.konfigurasi_komponen_lab["tarif"] == 27000 for item in komponen)
+    assert all(item.konfigurasi_komponen_lab["metode"] == "Metode uji" for item in komponen)
+    assert admin.post(api, data={"csrf_token": token, "jenis": "laboratorium", "q": "Lipid"}).json() == []
+    sampel = f"/penunjang/laboratorium/{order_id}/spesimen"
+    info = admin.get(sampel).text
+    editor = admin.get(master, params={"tambah": "parameter"}).text
+    for kode, label in (("446952006", "Kerokan kulit"), ("258415003", "Sampel biopsi"),
+                        ("119359002", "Sumsum tulang")):
+        kandidat = admin.get("/penunjang/laboratorium/katalog-spesimen", params={"q": kode}).json()
+        assert kandidat == [{"system": "http://snomed.info/sct", "code": kode, "label": label}]
+    assert 'data-autocomplete-spesimen="aktual"' in info
+    assert 'data-autocomplete-spesimen="master"' in editor
+    assert "Serum" in info and "119364003" in info and "90 menit" in info
+    identitas = {"csrf_token": token, "aksi": "diambil", "versi": 0, "identitas": "PANEL-SAMPEL"}
+    assert admin.post(sampel, data={**identitas, "spesimen_snomed": "99999"}).status_code == 422
+    assert admin.post(sampel, data={**identitas, "spesimen_snomed": "119361006"}).status_code == 303
+    assert admin.post(sampel, data={"csrf_token": token, "aksi": "diterima", "versi": 1}).status_code == 303
+    order, = db_rows(env, select(PermintaanPenunjang).where(PermintaanPenunjang.id == order_id))
+    assert order.tat_target_menit == 90 and order.riwayat_spesimen[-1]["jenis"] == "Plasma"
+    assert order.riwayat_spesimen[-1]["coding"] == {
+        "system": "http://snomed.info/sct", "code": "119361006", "display": "Plasma specimen",
+    }
+    assert "SNOMED CT 119361006" in admin.get(sampel).text
+
+
+def test_urutkan_parameter_master_mengubah_urutan_hasil_panel(env):
+    from app.models import PanelLaboratorium, ParameterLaboratorium
+    from app.services.laboratorium import parameter_panel_terurut
+
+    admin, dokter = client(), client()
+    login(admin, "admin")
+    login(dokter, "dokter")
+    master = "/fasilitas/parameter-laboratorium"
+    token = csrf_of(admin, master)
+    for kode in ("ANTA", "ANTB", "ANTC"):
+        assert admin.post(master, data={
+            "csrf_token": token, "kode": kode, "nama": kode, "urutan": 10,
+            "tipe": "kuantitatif", "metode": f"Metode {kode}",
+        }).status_code == 303
+    panel_form = {
+        "csrf_token": token, "lokasi_id": env["lokasi"], "kode_panel": "ANT-PANEL",
+        "nama_panel": "Panel uji urutan", "kode_parameter": ["ANTA", "ANTB", "ANTC"],
+        "urutan_parameter": ["", "", ""], "metode": "Metode panel lama",
+    }
+    assert admin.post(f"{master}/panel", data=panel_form).status_code == 303
+    panel, = db_rows(env, select(PanelLaboratorium).where(PanelLaboratorium.kode == "ANT-PANEL"))
+    assert "metode" not in panel.pengaturan
+    editor_html = admin.get(master, params={"edit_panel": panel.id}).text
+    assert "Metode panel" not in editor_html
+    assert editor_html.count("data-anggota-panel>") == 4
+    assert 'aria-label="Hapus dari panel"' in editor_html and 'aria-label="Simpan panel dan komponennya"' in editor_html
+    assert admin.get(master).text.count('data-komponen-panel="ANT-PANEL"') == 3
+    assert admin.post(f"{master}/panel", data={
+        **panel_form, "kode_panel": "ANT-PANEL-2", "nama_panel": "Panel uji kedua", "tarif": 25000,
+    }).status_code == 303
+    panels = db_rows(env, select(PanelLaboratorium).order_by(PanelLaboratorium.kode))
+    ids = [item.id for item in panels]
+    assert 'data-form-urutan="panel"' in admin.get(master, params={"q": "Panel uji"}).text
+    assert admin.post(f"{master}/urutan", data={
+        "csrf_token": token, "jenis": "panel", "q": "Panel uji", "awal": ids, "baru": ids[::-1],
+        "nomor": [item.pengaturan["urutan"] for item in panels],
+    }).status_code == 303
+    after = db_rows(env, select(PanelLaboratorium).order_by(PanelLaboratorium.pengaturan["urutan"].as_integer()))
+    assert [item.id for item in after] == ids[::-1]
+    assert after[0].pengaturan["tarif"] == 25000 and after[0].parameter == after[1].parameter
+    items = db_rows(env, select(ParameterLaboratorium).order_by(
+        ParameterLaboratorium.urutan, ParameterLaboratorium.kode, ParameterLaboratorium.id
+    ))
+    items = [item for item in items if item.kode in {"ANTA", "ANTB", "ANTC"}]
+    awal = [item.id for item in items]
+    payload = {"csrf_token": token, "awal": awal, "baru": awal[::-1], "nomor": [10, 10, 10]}
+    assert "data-geser-parameter" in admin.get(master).text
+    assert 'data-form-urutan="parameter"' in admin.get(master, params={"q": "ANT"}).text
+    assert dokter.post(f"{master}/urutan", data=payload).status_code == 403
+    assert admin.post(f"{master}/urutan", data={**payload, "baru": [awal[0]] * 3}).status_code == 422
+    assert admin.post(f"{master}/urutan", data=payload).status_code == 303
+    assert admin.post(f"{master}/urutan", data=payload).status_code == 409
+
+    async def cek_hasil():
+        async with env["Session"]() as db:
+            hasil = await parameter_panel_terurut(db, panel.parameter)
+            assert [item["nama"] for item in hasil] == ["ANTC", "ANTB", "ANTA"]
+            assert [item["metode"] for item in hasil] == ["Metode ANTC", "Metode ANTB", "Metode ANTA"]
+
+    asyncio.run(cek_hasil())
+    assert admin.post(f"{master}/panel", data={
+        **panel_form, "id_panel": panel.id, "urutan_tampil": 20,
+        "kode_parameter": ["ANTB", "ANTA"], "urutan_parameter": ["10", "20"],
+    }).status_code == 303
+    panel, = db_rows(env, select(PanelLaboratorium).where(PanelLaboratorium.kode == "ANT-PANEL"))
+    assert panel.parameter == [{"kode_master": "ANTB", "urutan": 10}, {"kode_master": "ANTA", "urutan": 20}]
+    assert admin.get(master).text.count('data-komponen-panel="ANT-PANEL"') == 2
+
+
+def test_impor_katalog_spesimen_dan_autocomplete(env, monkeypatch, tmp_path):
+    from zipfile import ZipFile
+    from app.services import impor_spesimen
+
+    monkeypatch.setattr(impor_spesimen, "AsyncSessionLocal", env["Session"])
+    snapshot = tmp_path / "snapshot.zip"
+    with ZipFile(snapshot, "w") as arsip:
+        arsip.writestr("Snapshot/sct2_Concept_Snapshot_INT.txt",
+                       "id\tactive\n123038009\t1\n111111111\t1\n222222222\t1\n333333333\t0\n")
+        arsip.writestr("Snapshot/sct2_Relationship_Snapshot_INT.txt",
+                       "active\ttypeId\tcharacteristicTypeId\tsourceId\tdestinationId\n"
+                       "1\t116680003\t900000000000011006\t111111111\t123038009\n"
+                       "1\t116680003\t900000000000011006\t333333333\t123038009\n")
+        arsip.writestr("Snapshot/sct2_Description_Snapshot-en_INT.txt",
+                       "active\ttypeId\tlanguageCode\tconceptId\tterm\n"
+                       "1\t900000000000003001\ten\t111111111\tSpecimen synthetic (specimen)\n"
+                       "1\t900000000000003001\ten\t222222222\tUnrelated concept\n")
+    parts = tmp_path / "loinc-release.zip"
+    with ZipFile(parts, "w") as arsip:
+        arsip.writestr("AccessoryFiles/PanelsAndForms/Loinc.csv", "kode_panel\n")
+        arsip.writestr("LoincTable/Loinc.csv", "LOINC_NUM,CLASSTYPE,STATUS,LONG_COMMON_NAME,COMPONENT,SHORTNAME,RELATEDNAMES2,PanelType\n1234-5,1,ACTIVE,Glucose in Blood,Glucose,Glu,,\n1234-6,2,ACTIVE,Synthetic image,Image,Img,,\n")
+        arsip.writestr("PartFile/Part.csv", "PartNumber,PartTypeName,PartName,PartDisplayName,Status\n"
+                       "LP9000-1,SYSTEM,synthetic,Synthetic system,ACTIVE\n"
+                       "LP9000-2,SYSTEM,synthetic,Synthetic image,ACTIVE\n")
+        arsip.writestr("PartFile/LoincPartLink_Primary.csv", "LoincNumber,PartNumber,PartTypeName\n"
+                       "1234-5,LP9000-1,SYSTEM\n1234-6,LP9000-2,SYSTEM\n")
+    asyncio.run(impor_spesimen.impor_spesimen(snapshot, "snomed", "RF2-uji"))
+    asyncio.run(impor_spesimen.impor_spesimen(parts, "loinc", "LOINC-uji"))
+
+    admin, dokter = client(), client()
+    login(admin, "admin")
+    login(dokter, "dokter")
+    loinc_api = "/penunjang/laboratorium/katalog-loinc"
+    assert dokter.get(loinc_api, params={"q": "gula darah"}).status_code == 403
+    assert admin.get(loinc_api, params={"q": "gula darah"}).json() == [
+        {"kode": "1234-5", "nama": "Glucose in Blood"}
+    ]
+    assert admin.get(loinc_api, params={"q": "1234-6"}).json() == []
+    api = "/penunjang/laboratorium/katalog-spesimen"
+    assert dokter.get(api, params={"q": "synthetic"}).status_code == 403
+    response = admin.get(api, params={"q": "synthetic", "mode": "master", "loinc": "1234-5"})
+    assert response.headers["cache-control"] == "no-store"
+    assert {item["code"] for item in response.json()} == {"111111111", "LP9000-1"}
+    assert admin.get(api, params={"q": "LP9000-1", "mode": "master"}).json() == []
+    assert admin.get(api, params={"q": "LP9000-1", "loinc": "1234-5"}).json() == []
+    assert admin.get(api, params={"q": "LP9000-2", "mode": "master", "loinc": "1234-6"}).json() == []
+    assert admin.get(api, params={"q": "111111111"}).json() == [
+        {"system": "http://snomed.info/sct", "code": "111111111", "label": "Specimen synthetic"}
+    ]
+    token = csrf_of(admin, "/fasilitas")
+    response = admin.post("/fasilitas/parameter-laboratorium", data={
+        "csrf_token": token, "kode": "LOINC-UJI", "nama": "Uji Sistem LOINC", "urutan": 1,
+        "tipe": "kualitatif", "sampel_snomed": "LP9000-1", "sampel_sistem": "http://loinc.org", "loinc": "1234-5",
+    })
+    assert response.status_code == 303
+
+
+def test_rujukan_laboratorium_memilih_usia_dan_jenis_kelamin():
+    from datetime import date
+    from types import SimpleNamespace
+    from app.services.laboratorium import aturan_rujukan, panel_dengan_rujukan
+
+    aturan = aturan_rujukan(
+        "P|tahun|1||Tahun P\nL|bulan|1|12|Bulan L\n*|hari|0|31|Hari umum"
+    )
+    lahir = date(2025, 1, 31)
+    panel = [{"rujukan": "Umum", "variasi_rujukan": True, "aturan_rujukan": aturan}]
+    assert panel_dengan_rujukan(panel, SimpleNamespace(tanggal_lahir=lahir, jenis_kelamin="L"), date(2025, 2, 28))[0]["rujukan"] == "Bulan L"
+    assert panel_dengan_rujukan(panel, SimpleNamespace(tanggal_lahir=lahir, jenis_kelamin="P"), date(2025, 2, 28))[0]["rujukan"] == "Hari umum"
+    assert panel_dengan_rujukan(panel, SimpleNamespace(tanggal_lahir=lahir, jenis_kelamin="P"), date(2026, 1, 31))[0]["rujukan"] == "Tahun P"
+    hasil = panel_dengan_rujukan(panel, SimpleNamespace(tanggal_lahir=None, jenis_kelamin=None), date(2026, 1, 31))[0]
+    assert hasil["rujukan"] == "Umum" and hasil["sumber_rujukan"]["data_terbatas"]
+    assert panel_dengan_rujukan([{**panel[0], "variasi_rujukan": False}],
+                               SimpleNamespace(tanggal_lahir=lahir, jenis_kelamin="P"), date(2026, 1, 31))[0]["rujukan"] == "Umum"
 
 
 def test_worklist_laboratorium_memisahkan_pesanan_dan_membatasi_cakupan(env, monkeypatch):
@@ -1857,6 +2296,13 @@ def test_worklist_laboratorium_memisahkan_pesanan_dan_membatasi_cakupan(env, mon
     proses = f"/penunjang/laboratorium/{pertama}/status"
     assert lab.post(proses, data={"csrf_token": csrf, "status": "diproses"}).status_code == 303
     assert f"/penunjang/laboratorium/{pertama}/hasil" in lab.get(fragmen).text
+    siap = lab.get(f"{fragmen}&unit_id={unit}&tahap_lab=isi_hasil")
+    assert siap.status_code == 200 and siap.text.count('id="worklist-lab-') == 1
+    assert f'id="worklist-lab-{pertama}"' in siap.text and "tahap_lab=isi_hasil" in siap.text
+    gabungan = lab.get(f"{fragmen}&unit_id={unit}&tahap_lab=isi_hasil&tat=lewat")
+    assert gabungan.status_code == 200 and 'id="worklist-lab-' not in gabungan.text
+    assert lab.get(f"{fragmen}&unit_id={env['unit']}&tahap_lab=isi_hasil").status_code == 404
+    assert lab.get(f"{path}&tahap_lab=semua").status_code == 200
     assert lab.post(proses, data={"csrf_token": csrf, "status": "selesai", "hasil": "Hasil uji"}).status_code == 303
     sesudah = lab.get(fragmen).text
     assert f'id="worklist-lab-{pertama}"' not in sesudah and f'id="worklist-lab-{kedua}"' in sesudah

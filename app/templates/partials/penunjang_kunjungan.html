@@ -14,7 +14,7 @@
           {% if layanan_aktif.radiologi %}<option value="radiologi">Radiologi</option>{% endif %}
         </select>
       </label>
-      <div data-katalog="/penunjang/katalog" class="min-w-0">
+      <div data-katalog="/penunjang/katalog" data-kunjungan-id="{{ terpilih.Kunjungan.id }}" class="min-w-0">
         <input type="hidden" name="kode_pemeriksaan" data-kode-katalog>
         <label class="grid gap-1">Pemeriksaan
           <input data-cari-katalog name="pemeriksaan" maxlength="150" autocomplete="off" required class="min-w-0 rounded-lg border border-slate-300 p-2">
@@ -35,6 +35,9 @@
           <td class="py-2 pr-3">{{ order.jenis|capitalize }}</td>
           <td class="pr-3">{{ order.pemeriksaan }}
             {% if order.kode_pemeriksaan %}<span class="block text-xs text-slate-600">{{ order.kode_pemeriksaan }}</span>{% endif %}
+            {% if order.konfigurasi_komponen_lab %}
+            <span class="block text-xs text-ui-muted">Tarif komponen Rp {{ '{:,}'.format(order.konfigurasi_komponen_lab.tarif)|replace(',', '.') }}</span>
+            {% endif %}
             {% include "partials/informasi_penunjang.html" %}
           </td>
           <td class="pr-3">{{ waktu_kunjungan(order.dibuat_at) }}</td>

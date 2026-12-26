@@ -1,13 +1,23 @@
 from datetime import UTC, datetime
 from math import ceil
+from typing import Literal
 
-from sqlalchemy import DateTime, extract, func, literal, or_, select
+from sqlalchemy import DateTime, case, extract, func, literal, or_, select
 
 from app.models import AdmisiRawatInap, Kunjungan, Lokasi, Organisasi, Pasien, PermintaanPenunjang, TempatTidur, UnitLayanan
 from app.services import cakupan_petugas as cakupan
 from app.services.profil_fasilitas import LAYANAN_BAWAAN
 
 UKURAN_HALAMAN = 50
+TahapLab = Literal["ambil_spesimen", "minta_ulang", "terima_spesimen", "mulai_proses", "isi_hasil", "tindak_lanjut_kritis"]
+LABEL_TAHAP_LAB = {
+    "ambil_spesimen": "Ambil spesimen",
+    "minta_ulang": "Minta pengambilan ulang",
+    "terima_spesimen": "Terima spesimen",
+    "mulai_proses": "Mulai proses",
+    "isi_hasil": "Isi hasil",
+    "tindak_lanjut_kritis": "Tindak lanjuti hasil kritis",
+}
 
 
 def kueri_unit(user):
@@ -21,7 +31,7 @@ def kueri_unit(user):
     )
 
 
-async def data_worklist(db, user, lokasi_id, unit_id, halaman, *, tat=None):
+async def data_worklist(db, user, lokasi_id, unit_id, halaman, *, tat=None, tahap_lab: TahapLab | None = None):
     unit = kueri_unit(user).subquery()
     pesanan = PermintaanPenunjang
     sekarang = literal(datetime.now(UTC), type_=DateTime(timezone=True))
@@ -31,13 +41,21 @@ async def data_worklist(db, user, lokasi_id, unit_id, halaman, *, tat=None):
     else:
         detik = extract("epoch", akhir - pesanan.spesimen_diterima_at)
     lewat = detik > pesanan.tat_target_menit * 60
+    tahap = case(
+        (pesanan.kritis_terbuka.is_(True), "tindak_lanjut_kritis"),
+        (pesanan.status == "diproses", "isi_hasil"),
+        (pesanan.spesimen_status == "diterima", "mulai_proses"),
+        (pesanan.spesimen_status == "diambil", "terima_spesimen"),
+        (pesanan.spesimen_status == "ditolak", "minta_ulang"),
+        else_="ambil_spesimen",
+    )
     kueri = (
         select(pesanan.id, pesanan.pemeriksaan, pesanan.status, pesanan.dibuat_at,
                Kunjungan.id.label("kunjungan_id"), Kunjungan.no_kunjungan, Kunjungan.pasien_id,
                Pasien.nama_lengkap, Pasien.no_rm, unit.c.nama.label("unit"), unit.c.lokasi,
                TempatTidur.kode.label("tempat_tidur"), pesanan.spesimen_status,
                pesanan.kritis_terbuka, pesanan.tat_target_menit,
-               detik.label("tat_detik"), lewat.label("tat_lewat"))
+               detik.label("tat_detik"), lewat.label("tat_lewat"), tahap.label("tahap_lab"))
         .join(Kunjungan, Kunjungan.id == pesanan.kunjungan_id)
         .join(Pasien, Pasien.id == Kunjungan.pasien_id)
         .join(unit, (unit.c.id == Kunjungan.unit_layanan_id) & (unit.c.lokasi_id == Kunjungan.lokasi_id))
@@ -50,13 +68,16 @@ async def data_worklist(db, user, lokasi_id, unit_id, halaman, *, tat=None):
         kueri = kueri.where(unit.c.lokasi_id == lokasi_id)
     if unit_id is not None:
         kueri = kueri.where(unit.c.id == unit_id)
+    if tahap_lab is not None:
+        kueri = kueri.where(tahap == tahap_lab)
     if tat == "lewat":
         kueri = kueri.where(lewat)
     jumlah = await db.scalar(select(func.count()).select_from(kueri.order_by(None).subquery()))
     total_halaman = max(1, ceil(jumlah / UKURAN_HALAMAN))
     halaman = min(halaman, total_halaman)
     rows = (await db.execute(
-        kueri.order_by(pesanan.dibuat_at, pesanan.id)
+        kueri.order_by(pesanan.kritis_terbuka.is_(True).desc(), lewat.is_(True).desc(),
+                       pesanan.dibuat_at, pesanan.id)
         .offset((halaman - 1) * UKURAN_HALAMAN).limit(UKURAN_HALAMAN)
     )).all()
     return rows, jumlah, halaman, total_halaman

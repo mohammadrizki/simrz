@@ -1,0 +1,66 @@
+{% from "partials/ikon_aksi_lab.html" import ikon_aksi_lab %}
+{% from "partials/editor_loinc_lab.html" import editor_loinc_lab %}
+{% from "partials/editor_rujukan_lab.html" import editor_rujukan_lab %}
+{% from "partials/isian_proses_master_lab.html" import isian_proses_lab %}
+{% set form_id = 'editor-master-lab' %}
+{% set data = terpilih.definisi if terpilih else {} %}
+{% set input = 'w-full rounded-lg border border-ui-control-line p-2' %}
+<tr id="baris-editor-lab" class="border-t border-ui-line bg-ui-support" role="row">
+  <td class="p-3 space-y-2" role="cell">
+    <p class="font-semibold">{{ 'Edit pemeriksaan tunggal' if terpilih else 'Pemeriksaan tunggal baru' }}</p>
+    <label class="grid gap-1">Nama pemeriksaan
+      <input form="{{ form_id }}" name="nama" required maxlength="120" value="{{ data.get('nama', '') }}" class="{{ input }}">
+    </label>
+    <div class="grid gap-2 sm:grid-cols-2">
+      <label class="grid gap-1">Kode parameter
+        <input form="{{ form_id }}" name="kode" required maxlength="40" pattern="[a-zA-Z0-9_\-]{1,40}" value="{{ terpilih.kode if terpilih else '' }}"{% if terpilih %} readonly{% endif %} class="{{ input }}">
+      </label>
+      <label class="grid gap-1">Urutan
+        <input form="{{ form_id }}" name="urutan" type="number" min="1" max="99999" required value="{{ terpilih.urutan if terpilih else 10 }}" class="{{ input }}">
+      </label>
+    </div>
+    {{ editor_loinc_lab(data, form_id) }}
+    <label class="grid gap-1">Jenis hasil
+      <select form="{{ form_id }}" name="tipe" required class="{{ input }}">
+        <option value="">Pilih jenis</option>
+        {% for tipe in tipe_hasil %}<option value="{{ tipe }}"{% if data.tipe == tipe %} selected{% endif %}>{{ tipe|capitalize }}</option>{% endfor %}
+      </select>
+    </label>
+  </td>
+  <td class="p-3" role="cell">{{ isian_proses_lab(data, form_id) }}</td>
+  <td class="p-3" role="cell">
+    <label class="grid gap-1">Tarif (Rp)
+      <input form="{{ form_id }}" name="tarif" type="number" min="0" max="999999999999" value="{{ data.tarif if data.tarif is defined and data.tarif is not none else '' }}" class="{{ input }}">
+    </label>
+  </td>
+  <td class="p-3" role="cell">
+    <form id="{{ form_id }}" method="post" action="/fasilitas/parameter-laboratorium" class="grid gap-2">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      {% if terpilih %}<input type="hidden" name="ubah" value="true">
+      {% else %}<input type="hidden" name="daftarkan_pemeriksaan" value="true">{% endif %}
+      <button class="aksi-lab w-fit rounded-lg bg-ui-action px-2 text-ui-on-action" title="Simpan parameter" aria-label="Simpan parameter">{{ ikon_aksi_lab("simpan") }}</button>
+      <a href="?{{ dict(q=q, halaman=halaman)|urlencode }}" class="text-ui-on-selection underline">Batal</a>
+    </form>
+  </td>
+</tr>
+<tr class="border-b border-ui-line bg-ui-support" role="row">
+  <td colspan="4" class="p-3" role="cell">
+    <details{% if data.variasi_rujukan %} open{% endif %}>
+      <summary class="cursor-pointer font-medium">Rincian pemeriksaan dan nilai rujukan</summary>
+      <div class="mt-2 grid gap-2 sm:grid-cols-2">
+        {% for field, label in [('satuan', 'Satuan'), ('metode', 'Metode'), ('rujukan', 'Nilai normal'), ('bawah', 'Batas kritis bawah'), ('atas', 'Batas kritis atas')] %}
+        <label class="grid gap-1">{{ label }}
+          <input form="{{ form_id }}" name="{{ field }}" maxlength="120" value="{{ data.get(field, '') }}" class="{{ input }}">
+        </label>
+        {% endfor %}
+        {{ editor_rujukan_lab(data, form_id) }}
+        <label class="grid gap-1">Tampilan deskripsi
+          <select form="{{ form_id }}" name="tampilan" class="{{ input }}">
+            <option value="">Otomatis</option>
+            {% for tipe in ('ringkas', 'narasi') %}<option value="{{ tipe }}"{% if data.tampilan == tipe %} selected{% endif %}>{{ tipe|capitalize }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+    </details>
+  </td>
+</tr>

@@ -1,0 +1,108 @@
+{% macro pilihan_spesimen_snomed(nama, label, coding=none, terpilih='', form_id=none) %}
+{% set mode = 'master' if form_id else 'aktual' %}
+{% set coding = coding or {} %}
+<div data-autocomplete-spesimen="{{ mode }}" class="space-y-1">
+  <label class="grid gap-1">{{ label }}
+    <input type="search" autocomplete="off" maxlength="80" data-cari-spesimen
+      value="{{ terpilih if coding else '' }}" aria-controls="{{ nama }}-kandidat"
+      placeholder="Cari nama atau kode" class="w-full rounded-lg border border-ui-control-line p-2"{% if form_id %} form="{{ form_id }}"{% endif %}>
+  </label>
+  <input type="hidden" data-kode-spesimen name="{{ nama }}" value="{{ coding.get('code', '') }}"{% if form_id %} form="{{ form_id }}"{% endif %}>
+  {% if form_id %}<input type="hidden" data-sistem-spesimen name="sampel_sistem" value="{{ coding.get('system', 'http://snomed.info/sct') }}" form="{{ form_id }}">{% endif %}
+  <p data-status-spesimen role="status" class="text-xs text-ui-muted">{% if coding %}{{ 'LOINC' if coding.system == 'http://loinc.org' else 'SNOMED CT' }} · {{ coding.code }}{% endif %}</p>
+  <ul id="{{ nama }}-kandidat" data-kandidat-spesimen class="max-h-48 overflow-y-auto rounded-lg border border-ui-line bg-ui-content p-1" hidden></ul>
+</div>
+<script type="module">
+for (const editor of document.querySelectorAll('[data-autocomplete-spesimen]')) {
+  const input = editor.querySelector('[data-cari-spesimen]');
+  const kode = editor.querySelector('[data-kode-spesimen]');
+  const sistem = editor.querySelector('[data-sistem-spesimen]');
+  const status = editor.querySelector('[data-status-spesimen]');
+  const kandidat = editor.querySelector('[data-kandidat-spesimen]');
+  const pemeriksaanLoinc = sistem && input.form?.elements.loinc;
+  const modeLoinc = () => pemeriksaanLoinc?.value.trim() || '';
+  pemeriksaanLoinc?.addEventListener('change', () => {
+    if (sistem.value === 'http://loinc.org') {
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+    }
+  });
+  let controller;
+  let timer;
+  function tutup() {
+    kandidat.replaceChildren();
+    kandidat.hidden = true;
+  }
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    controller?.abort();
+    tutup();
+    const q = input.value.trim();
+    kode.value = '';
+    if (sistem) sistem.value = 'http://snomed.info/sct';
+    input.setCustomValidity(q ? 'Pilih spesimen dari hasil pencarian atau kosongkan kolom ini.' : '');
+    status.textContent = q.length === 1 ? 'Ketik minimal dua karakter.' : '';
+    if (q.length < 2) return;
+    controller = new AbortController();
+    const {signal} = controller;
+    status.textContent = 'Mencari…';
+    timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({q, mode: editor.dataset.autocompleteSpesimen});
+        const loinc = modeLoinc();
+        if (loinc) params.set('loinc', loinc);
+        const response = await fetch('/penunjang/laboratorium/katalog-spesimen?' + params, {signal});
+        if (!response.ok) throw Error('Gagal memuat katalog');
+        const rows = await response.json();
+        if (signal.aborted) return;
+        status.textContent = rows.length ? 'Pilih jenis spesimen.' : 'Tidak ada jenis spesimen yang cocok.';
+        for (const item of rows) {
+          const sumber = item.system === 'http://loinc.org' ? 'LOINC · Sistem/sampel' : 'SNOMED CT';
+          const li = document.createElement('li');
+          const tombol = document.createElement('button');
+          tombol.type = 'button';
+          tombol.className = 'w-full break-words rounded-lg px-2 py-1 text-left text-sm text-ui-on-selection hover:bg-ui-toolbar';
+          tombol.textContent = `${item.label} · ${sumber} ${item.code}`;
+          tombol.addEventListener('click', () => {
+            kode.value = item.code;
+            if (sistem) sistem.value = item.system;
+            input.value = item.label;
+            kode.dispatchEvent(new Event('change'));
+            input.setCustomValidity('');
+            status.textContent = `${sumber} · ${item.code}`;
+            tutup();
+            input.focus();
+          });
+          li.append(tombol);
+          kandidat.append(li);
+        }
+        kandidat.hidden = !rows.length;
+      } catch {
+        if (!signal.aborted) status.textContent = 'Katalog spesimen tidak dapat dimuat.';
+      }
+    }, 250);
+  });
+  editor.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      clearTimeout(timer);
+      controller?.abort();
+      tutup();
+      return;
+    }
+    const opsi = [...kandidat.querySelectorAll('button')];
+    if (!opsi.length || kandidat.hidden) return;
+    const index = opsi.indexOf(event.target);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      opsi[Math.min(index + 1, opsi.length - 1)].focus();
+    } else if (event.key === 'ArrowUp' && index >= 0) {
+      event.preventDefault();
+      (opsi[index - 1] || input).focus();
+    } else if (event.key === 'Enter' && event.target === input) {
+      event.preventDefault();
+      opsi[0].click();
+    }
+  });
+}
+</script>
+{% endmacro %}

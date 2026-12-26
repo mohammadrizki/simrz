@@ -1,0 +1,15 @@
+{% macro editor_loinc_lab(data, form_id, panel=false) %}
+<div class="grid gap-1" data-editor-loinc data-panel="{{ 'true' if panel else 'false' }}">
+  <label class="grid gap-1">{{ 'LOINC panel' if panel else 'LOINC' }}
+    <input form="{{ form_id }}" name="loinc" maxlength="10" pattern="[0-9]{1,8}-[0-9]"
+      value="{{ data.get('loinc', '') }}" placeholder="Kode LOINC" class="w-full rounded-lg border border-ui-control-line p-2">
+  </label>
+  <label class="grid gap-1 text-sm">Cari kandidat LOINC
+    <input type="search" data-cari-loinc maxlength="150" autocomplete="off" aria-controls="kandidat-loinc"
+      placeholder="Nama atau kode pemeriksaan" class="w-full rounded-lg border border-ui-control-line p-2">
+  </label>
+  <p data-status-loinc role="status" class="text-xs text-ui-muted"></p>
+  <ul id="kandidat-loinc" class="max-h-48 overflow-y-auto rounded-lg border border-ui-line bg-ui-content p-1" hidden></ul>
+</div>
+<script type="module" src="/static/js/editor-loinc-lab.js"></script>
+{% endmacro %}

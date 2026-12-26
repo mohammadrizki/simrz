@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "partials/ikon_aksi_lab.html" import ikon_aksi_lab %}
+{% block title %}Master Parameter Laboratorium · SIMRZ{% endblock %}
+{% block content %}
+<style>
+.master-lab { container: master-lab / inline-size; min-inline-size: 0; }
+.master-lab table { table-layout: fixed; width: 100%; }
+.master-lab col:first-child { width: 42%; }
+.master-lab col:nth-child(2) { width: 30%; }
+.master-lab col:nth-child(3) { width: 16%; }
+.master-lab col:nth-child(4) { width: 12%; }
+.master-lab :is(th,td) { overflow-wrap: anywhere; vertical-align: top; }
+.master-lab :is(input,select,textarea,button) { min-inline-size: 0; max-inline-size: 100%; }
+.master-lab :is(input,select,textarea) { box-sizing: border-box; }
+.master-lab :is([data-geser-parameter], [data-geser-anggota]) { touch-action: none; user-select: none; }
+.master-lab [data-tujuan-geser] { outline: 2px solid currentColor; outline-offset: -2px; }
+.master-lab .aksi-lab { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; min-height: 2rem; }
+.master-lab [hidden] { display: none !important; }
+@container master-lab (max-width: 41rem) {
+  .master-lab table, .master-lab tbody, .master-lab tr, .master-lab :is(th,td) { display: block; width: auto; }
+  .master-lab thead, .master-lab colgroup { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .master-lab :is(th,td) { padding-block: .45rem; }
+}
+</style>
+<div class="master-lab space-y-4">
+  <a href="/fasilitas" class="font-medium text-ui-on-selection underline">Master Fasilitas</a>
+  <h1 class="text-xl font-semibold">Master Parameter Laboratorium</h1>
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <form method="get" class="flex flex-wrap items-end gap-2 text-sm">
+      <label class="grid min-w-0 gap-1">Cari kode, nama, atau lokasi
+        <input name="q" value="{{ q }}" maxlength="100" class="w-full rounded-lg border border-ui-control-line p-2">
+      </label>
+      <button class="rounded-lg border border-ui-control-line px-3 py-2">Cari</button>
+    </form>
+    <details class="relative">
+      <summary class="cursor-pointer rounded-lg bg-ui-action px-3 py-2 text-sm font-semibold text-ui-on-action">+ Tambah</summary>
+      <div class="absolute right-0 z-10 mt-1 grid rounded-lg border border-ui-line bg-ui-content p-2 shadow-lg">
+        <a href="?{{ dict(q=q, halaman=halaman, tambah='parameter')|urlencode }}#baris-editor-lab" class="px-3 py-2 text-sm text-ui-on-selection hover:underline">Tunggal</a>
+        <a href="?{{ dict(q=q, halaman=halaman, tambah='panel')|urlencode }}#baris-editor-lab" class="px-3 py-2 text-sm text-ui-on-selection hover:underline">Panel</a>
+      </div>
+    </details>
+  </div>
+  {% set dapat_diurutkan = not mode_tambah %}
+  {% set urut_parameter = dapat_diurutkan and parameter|selectattr('jenis', 'equalto', 'parameter')|list|length > 1 %}
+  {% set urut_panel = dapat_diurutkan and parameter|selectattr('jenis', 'equalto', 'panel')|list|length > 1 %}
+  {% for jenis, aktif in [('parameter', urut_parameter), ('panel', urut_panel)] if aktif %}
+  <form data-form-urutan="{{ jenis }}" method="post" action="/fasilitas/parameter-laboratorium/urutan" class="flex flex-wrap items-center gap-2 text-sm" hidden>
+    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+    <input type="hidden" name="halaman" value="{{ halaman }}">
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="jenis" value="{{ jenis }}">
+    <p>{{ 'Geser panel untuk mengatur urutan daftar.' if jenis == 'panel' else 'Geser parameter untuk mengatur urutan hasil.' }}</p>
+    <button class="rounded-lg bg-ui-action px-3 py-2 text-ui-on-action" disabled>Simpan urutan {{ jenis }}</button>
+    <span role="status" data-status-urutan></span>
+  </form>
+  {% endfor %}
+  {% if urut_parameter or urut_panel %}<script type="module" src="/static/js/urutan-parameter-lab.js?v=3"></script>{% endif %}
+  <div class="rounded-xl border border-ui-line bg-ui-content">
+    <table class="text-left text-sm" role="table">
+      <colgroup><col><col><col><col></colgroup>
+      <thead class="bg-ui-toolbar" role="rowgroup"><tr role="row">
+        {% for label in ('Pemeriksaan', 'Sampel & TAT', 'Tarif', 'Aksi') %}
+        <th class="p-3" scope="col" role="columnheader">{{ label }}</th>
+        {% endfor %}
+      </tr></thead>
+      <tbody role="rowgroup">
+      {% if mode_tambah == 'parameter' %}{% include "partials/form_master_parameter_lab.html" %}
+      {% elif mode_tambah == 'panel' %}{% include "partials/form_master_panel_lab.html" %}{% endif %}
+      {% for item in parameter %}
+        {% set data = item.definisi or {} %}
+        {% set tunggal = item.jenis == 'parameter' %}
+        {% set per_parameter = data.tipe_tagihan == 'panel_tarif_per_parameter' %}
+        {% set urutkan_baris = (tunggal and urut_parameter) or (item.jenis == 'panel' and urut_panel) %}
+        <tr class="border-t border-ui-line" role="row"{% if not tunggal %} data-panel-laboratorium="{{ item.kode }}" data-grup-panel="{{ item.jenis }}-{{ item.id }}"{% endif %}{% if urutkan_baris %} data-jenis-urut="{{ item.jenis }}" data-parameter-urut="{{ item.id }}" data-nomor-urut="{{ item.urutan }}"{% endif %}>
+          <th scope="row" class="p-3 font-normal" role="rowheader">
+            {% if urutkan_baris %}
+            <button type="button" data-geser-parameter hidden class="float-left mr-2 min-h-8 touch-none select-none cursor-grab rounded border border-ui-control-line px-2"
+              title="Geser atau gunakan Alt + panah atas/bawah" aria-label="Ubah urutan {{ item.nama }}">⠿</button>
+            {% endif %}
+            <span class="block font-semibold">{{ item.nama }}</span>
+            <span class="block text-xs text-ui-muted">{{ item.kode }} · {{ ('Tunggal' if data.pemeriksaan_tunggal else 'Parameter') if tunggal else 'Panel tarif per parameter' if per_parameter else 'Panel tarif tunggal' }}{% if item.lokasi %} · {{ item.lokasi }}{% endif %}{% if item.urutan %} · Urutan {{ item.urutan }}{% endif %}</span>
+            <details class="mt-2">
+              <summary class="cursor-pointer font-medium text-ui-on-selection">Rincian{% if not tunggal %} · {{ (item.anggota or [])|length }} parameter{% endif %}</summary>
+              <dl class="mt-2 grid gap-1 text-xs">
+                {% if tunggal %}
+                {% for nama, nilai in [('Jenis hasil', data.tipe|capitalize), ('Satuan', data.satuan), ('Nilai normal', data.rujukan)] if nilai %}
+                <div><dt class="inline text-ui-muted">{{ nama }}</dt> <dd class="inline">{{ nilai }}</dd></div>
+                {% endfor %}
+                {% if data.variasi_rujukan %}<div><dt class="inline text-ui-muted">Variasi rujukan</dt> <dd class="inline">{{ data.aturan_rujukan|length }} aturan</dd></div>{% endif %}
+                {% endif %}
+                {% if tunggal and data.metode %}<div><dt class="inline text-ui-muted">Metode</dt> <dd class="inline">{{ data.metode }}</dd></div>{% endif %}
+                {% if data.loinc %}<div><dt class="inline text-ui-muted">LOINC</dt> <dd class="inline">{{ data.loinc }}</dd></div>{% endif %}
+              </dl>
+            </details>
+          </th>
+          <td class="p-3" role="cell">
+            <span class="block"><span class="text-ui-muted">Sampel</span> {{ data.sampel or 'Belum diatur' }}{% if data.sampel_coding %}<small class="block text-ui-muted">SNOMED CT {{ data.sampel_coding.code }}</small>{% endif %}</span>
+            <span class="block"><span class="text-ui-muted">Target TAT</span>
+            {% if data.tat_menit %}{{ data.tat_menit }} menit
+            {% elif item.tat_lokasi %}{{ item.tat_lokasi }} menit · dari lokasi
+            {% else %}{{ 'Ikuti lokasi' if tunggal else 'Belum diatur' }}{% endif %}</span>
+            <span class="block text-xs text-ui-muted">{{ data.pengerjaan|default('internal')|capitalize }}</span>
+          </td>
+          <td class="p-3" role="cell">
+            <span class="text-xs text-ui-muted">Tarif</span>
+            {% if per_parameter %}<span class="block font-medium">Rp {{ '{:,}'.format(item.anggota|sum(attribute='tarif'))|replace(',', '.') }}</span><span class="block text-xs text-ui-muted">Total parameter</span>
+            {% elif data.tarif is defined and data.tarif is not none %}<span class="block font-medium">Rp {{ '{:,}'.format(data.tarif)|replace(',', '.') }}</span>
+            {% else %}<span class="block text-ui-muted">Belum diatur</span>{% endif %}
+          </td>
+          <td class="p-3" role="cell">
+            {% if tunggal %}
+            <a href="?{{ dict(q=q, halaman=halaman, edit=item.kode)|urlencode }}#baris-editor-lab" class="aksi-lab rounded border border-ui-control-line" title="Edit parameter" aria-label="Edit {{ item.nama }}">{{ ikon_aksi_lab("edit") }}</a>
+            {% elif item.jenis == 'panel' %}
+            <a href="?{{ dict(q=q, halaman=halaman, edit_panel=item.id)|urlencode }}#baris-editor-lab" class="aksi-lab rounded border border-ui-control-line" title="Edit panel" aria-label="Edit {{ item.nama }}">{{ ikon_aksi_lab("edit") }}</a>
+            {% else %}
+            <a href="/fasilitas" class="text-ui-on-selection underline">Atur lokasi</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% if not tunggal and (not panel_terpilih or item.jenis != 'panel' or item.id != panel_terpilih.id) %}
+        {% for anggota in daftar_anggota[(item.jenis, item.id)] %}
+          {% set info = anggota.info %}
+          {% set kode = anggota.item.get('kode_master') %}
+          <tr data-komponen-panel="{{ item.kode }}" data-induk-panel="{{ item.jenis }}-{{ item.id }}" class="border-t border-ui-line bg-ui-support text-xs">
+            <th scope="row" class="py-2 pl-6 pr-3 font-normal">
+              <span class="block font-medium">{{ info.nama or kode }}</span>
+              <span class="text-ui-muted">{{ item.kode }} · Urutan {{ anggota.urutan }}{% if kode %} · {{ kode }}{% endif %}</span>
+            </th>
+            <td class="px-3 py-2">
+              <dl class="grid gap-1">
+                <div><dt class="inline text-ui-muted">Hasil</dt> <dd class="inline">{{ info.tipe|default('', true)|capitalize or 'Belum diisi' }}{% if info.satuan %} · {{ info.satuan }}{% endif %}</dd></div>
+                <div><dt class="inline text-ui-muted">Metode</dt> <dd class="inline">{{ info.metode or 'Belum diisi' }}</dd></div>
+                <div><dt class="inline text-ui-muted">Rujukan</dt> <dd class="inline">{{ info.rujukan or ('Bervariasi' if info.variasi_rujukan else 'Belum diisi') }}</dd></div>
+                <div><dt class="inline text-ui-muted">LOINC</dt> <dd class="inline">{{ info.loinc or 'Belum diisi' }}</dd></div>
+              </dl>
+            </td>
+            <td class="px-3 py-2">{% if per_parameter %}{% if anggota.item.tarif is defined %}Rp {{ '{:,}'.format(anggota.item.tarif)|replace(',', '.') }}{% else %}Belum diisi{% endif %}{% else %}Termasuk tarif panel{% endif %}</td>
+            <td class="px-3 py-2">
+              {% if kode and info.nama %}
+              <a href="?{{ dict(q=q, halaman=halaman, edit=kode)|urlencode }}#baris-editor-lab" class="aksi-lab rounded border border-ui-control-line" title="Edit data parameter" aria-label="Edit data {{ info.nama }}">{{ ikon_aksi_lab("edit") }}</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        {% endif %}
+      {% else %}
+        {% if not mode_tambah %}<tr role="row"><td class="p-3" colspan="4" role="cell">Tidak ada parameter atau panel yang cocok.</td></tr>{% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if halaman > 1 or berikutnya %}
+  <nav aria-label="Halaman master parameter" class="flex gap-4 text-sm">
+    {% if halaman > 1 %}<a href="?{{ dict(q=q, halaman=halaman - 1)|urlencode }}" class="text-ui-on-selection underline">Sebelumnya</a>{% endif %}
+    <span>Halaman {{ halaman }}</span>
+    {% if berikutnya %}<a href="?{{ dict(q=q, halaman=halaman + 1)|urlencode }}" class="text-ui-on-selection underline">Berikutnya</a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}

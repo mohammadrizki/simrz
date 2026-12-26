@@ -1,6 +1,6 @@
 <section id="tray-penunjang-soap" aria-labelledby="judul-tray-penunjang" hidden
          class="min-w-0 rounded-xl border border-slate-200 bg-white">
-  <form method="post" action="/penunjang/kunjungan/{{ terpilih.Kunjungan.id }}/soap" class="text-sm">
+  <form method="post" action="/penunjang/kunjungan/{{ terpilih.Kunjungan.id }}/soap" data-kunjungan-id="{{ terpilih.Kunjungan.id }}" class="text-sm">
     <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
     <input type="hidden" name="id_permintaan" value="{{ id_permintaan_penunjang_soap }}">
     <header class="flex items-center justify-between gap-3 border-b border-slate-200 p-4">

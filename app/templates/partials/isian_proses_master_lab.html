@@ -1,0 +1,22 @@
+{% from "partials/pilihan_spesimen_snomed.html" import pilihan_spesimen_snomed %}
+{% macro isian_proses_lab(data, form_id) %}
+<div class="space-y-2">
+  {% set coding = data.get('sampel_coding') or {} %}
+  {{ pilihan_spesimen_snomed('sampel_snomed', 'Sampel yang dibutuhkan', coding, data.get('sampel', ''), form_id) }}
+  <details{% if not coding and data.get('sampel') %} open{% endif %}>
+    <summary class="cursor-pointer text-sm text-ui-on-selection">Sampel belum tersedia di daftar</summary>
+    <label class="grid gap-1">Jenis sampel tanpa kode
+      <input form="{{ form_id }}" name="sampel" maxlength="80" value="{{ data.get('sampel', '') if not coding else '' }}" class="w-full rounded-lg border border-ui-control-line p-2">
+    </label>
+  </details>
+  <label class="grid gap-1">Target TAT (menit)
+    <input form="{{ form_id }}" name="tat_menit" type="number" min="1" max="10080" value="{{ data.get('tat_menit') or '' }}" placeholder="Ikuti target lokasi" class="w-full rounded-lg border border-ui-control-line p-2">
+  </label>
+  <label class="grid gap-1">Pengerjaan
+    <select form="{{ form_id }}" name="pengerjaan" class="w-full rounded-lg border border-ui-control-line p-2">
+      <option value="internal">Internal</option>
+      <option value="rujuk"{% if data.pengerjaan == 'rujuk' %} selected{% endif %}>Rujuk</option>
+    </select>
+  </label>
+</div>
+{% endmacro %}

@@ -25,7 +25,7 @@
 {% if role == 'teacher' %}{% set pendidikan = pendidikan + [('telaah', '/pembimbing/telaah', 'Telaah karya')] %}{% endif %}
 {% if role == 'admin' %}{% set pendidikan = pendidikan + [('administrasi_pendidikan', '/pendidikan/admin', 'Administrasi pendidikan')] %}{% endif %}
 {% if pembimbing %}{% set pendidikan = pendidikan + [('dasbor_pendidikan', '/pembimbing/dasbor', 'Dasbor pendidikan')] %}{% endif %}
-{% set pengaturan = [('fasilitas', '/fasilitas', 'Master Fasilitas'), ('tinjauan_identitas', '/tinjauan-identitas', 'Tinjauan Identitas')] if role == 'admin' else [] %}
+{% set pengaturan = [('fasilitas', '/fasilitas', 'Master Fasilitas'), ('master_laboratorium', '/fasilitas/parameter-laboratorium', 'Master Parameter Laboratorium'), ('tinjauan_identitas', '/tinjauan-identitas', 'Tinjauan Identitas')] if role == 'admin' else [] %}
 {% set pintasan = layanan[:3] if klinis or loket else (pendidikan if role == 'student' else ([('farmasi', '/farmasi', 'Farmasi')] if role == 'pharmacist' else [])) %}
 
 {% set ikon_modul = {
@@ -33,7 +33,7 @@
   'rawat_inap': 'bed', 'farmasi': 'pill', 'laboratorium': 'flask', 'radiologi': 'image',
   'mahasiswa': 'users', 'akses': 'users', 'telaah': 'clipboard',
   'administrasi_pendidikan': 'book', 'dasbor_pendidikan': 'chart',
-  'fasilitas': 'settings', 'tinjauan_identitas': 'shield'
+  'fasilitas': 'settings', 'master_laboratorium': 'flask', 'tinjauan_identitas': 'shield'
 } %}
 {% macro link(item, kelas='workspace-nav-link') %}
   {% set key, href, label = item %}

@@ -11,6 +11,7 @@
   <form method="get" action="/rawat-jalan" class="flex flex-wrap items-end gap-3 rounded-xl border border-ui-line bg-ui-support p-3 text-sm">
     <input type="hidden" name="tampilan" value="laboratorium">
     {% if tat %}<input type="hidden" name="tat" value="{{ tat }}">{% endif %}
+    {% if tahap_lab %}<input type="hidden" name="tahap_lab" value="{{ tahap_lab }}">{% endif %}
     <label class="grid min-w-0 gap-1">Lokasi
       <select name="lokasi_id" class="max-w-full rounded-lg border border-ui-control-line p-2">
         <option value="0">Semua lokasi</option>
@@ -28,9 +29,15 @@
         {% for item in unit %}<option value="{{ item.id }}"{% if item.id == unit_id %} selected{% endif %}>{{ item.nama }} · {{ item.lokasi }}</option>{% endfor %}
       </select>
     </label>
+    <label class="grid min-w-0 gap-1">Tindakan berikutnya
+      <select name="tahap_lab" class="max-w-full rounded-lg border border-ui-control-line p-2">
+        <option value="semua">Semua tindakan</option>
+        {% for kode, nama in label_tahap_lab.items() %}<option value="{{ kode }}"{% if kode == tahap_lab %} selected{% endif %}>{{ nama }}</option>{% endfor %}
+      </select>
+    </label>
     <label class="flex items-center gap-2"><input type="checkbox" name="tat" value="lewat"{% if tat %} checked{% endif %}> Lewat target TAT</label>
     <button class="rounded-lg border border-ui-control-line px-3 py-2 font-medium hover:bg-ui-toolbar">Terapkan filter</button>
-    {% if lokasi_id or unit_id or tat %}<a href="/rawat-jalan?tampilan=laboratorium" class="text-ui-on-selection underline">Reset filter</a>{% endif %}
+    {% if lokasi_id or unit_id or tat or tahap_lab %}<a href="/rawat-jalan?tampilan=laboratorium" class="text-ui-on-selection underline">Reset filter</a>{% endif %}
   </form>
   {% endif %}
   {% include "partials/tabel_worklist_laboratorium.html" %}

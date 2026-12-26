@@ -101,7 +101,8 @@ async def akses_tampilan(tampilan: TampilanPelayanan = "kunjungan", user: User =
     return user
 
 
-async def respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, *, tat=None, fragmen=False):
+async def respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, *, tat=None, tahap_lab=None, fragmen=False):
+    tahap_lab = None if tahap_lab == "semua" else tahap_lab
     lokasi_id = None if lokasi_id == 0 else lokasi_id
     unit_id = int(unit_id) if unit_id else None
     unit = (await db.execute(
@@ -113,12 +114,13 @@ async def respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, h
     unit = [baris for baris in unit if lokasi_id is None or baris.lokasi_id == lokasi_id]
     if unit_id is not None and all(baris.id != unit_id for baris in unit):
         raise HTTPException(404, "Unit laboratorium tidak tersedia.")
-    rows, jumlah, halaman, total = await worklist_laboratorium.data_worklist(db, user, lokasi_id, unit_id, halaman, tat=tat)
+    rows, jumlah, halaman, total = await worklist_laboratorium.data_worklist(db, user, lokasi_id, unit_id, halaman, tat=tat, tahap_lab=tahap_lab)
     return templates.TemplateResponse(
         request=request,
         name="partials/tabel_worklist_laboratorium.html" if fragmen else "worklist_laboratorium.html",
         context={"active_menu": "worklist_laboratorium", "rows": rows, "jumlah": jumlah,
                  "halaman": halaman, "total_halaman": total, "tat": tat, "unit": unit, "lokasi": lokasi,
+                 "tahap_lab": tahap_lab, "label_tahap_lab": worklist_laboratorium.LABEL_TAHAP_LAB,
                  "unit_id": unit_id, "lokasi_id": lokasi_id, "boleh_buka_kunjungan": user.role == Role.ADMIN},
         headers={"Cache-Control": "no-store"},
     )
@@ -135,11 +137,12 @@ async def antrean(
     riwayat_inap: bool = False, sebelum_inap: Annotated[int | None, Query(gt=0)] = None,
     halaman: Annotated[int, Query(ge=1)] = 1,
     tampilan: TampilanPelayanan = "kunjungan", tat: Literal["lewat"] | None = None,
+    tahap_lab: worklist_laboratorium.TahapLab | Literal["semua"] | None = None,
     user: User = Depends(akses_tampilan),
     db: AsyncSession = Depends(get_db),
 ):
     if tampilan == "laboratorium":
-        return await respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, tat=tat)
+        return await respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, tat=tat, tahap_lab=tahap_lab)
     id_igd_cepat = uuid4()
     lokasi_query = select(Lokasi).order_by(Lokasi.nama, Lokasi.id)
     if cakupan.dibatasi(user):
@@ -552,10 +555,11 @@ async def tabel_antrean(
     riwayat_inap: bool = False, sebelum_inap: Annotated[int | None, Query(gt=0)] = None,
     halaman: Annotated[int, Query(ge=1)] = 1,
     tampilan: TampilanPelayanan = "kunjungan", tat: Literal["lewat"] | None = None,
+    tahap_lab: worklist_laboratorium.TahapLab | Literal["semua"] | None = None,
     user: User = Depends(akses_tampilan), db: AsyncSession = Depends(get_db),
 ):
     if tampilan == "laboratorium":
-        return await respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, tat=tat, fragmen=True)
+        return await respons_worklist_laboratorium(request, db, user, lokasi_id, unit_id, halaman, tat=tat, tahap_lab=tahap_lab, fragmen=True)
     if lokasi_id is not None:
         if await db.get(Lokasi, lokasi_id) is None or (
             cakupan.dibatasi(user) and not await db.scalar(

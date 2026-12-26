@@ -223,6 +223,10 @@ def main() -> None:
     pemeriksaan = sub.add_parser("impor-pemeriksaan")
     pemeriksaan.add_argument("--jenis", choices=["laboratorium", "radiologi"], required=True)
     pemeriksaan.add_argument("csv")
+    spesimen = sub.add_parser("impor-spesimen")
+    spesimen.add_argument("--sumber", choices=["snomed", "loinc"], required=True)
+    spesimen.add_argument("--versi", required=True)
+    spesimen.add_argument("berkas", type=Path)
     a = ap.parse_args()
     if a.cmd == "create-user":
         pw = getpass.getpass("Password (min 10 chars): ")
@@ -231,6 +235,12 @@ def main() -> None:
         asyncio.run(create_user(a.username, a.name, Role(a.role), a.nomor_induk, pw))
     elif a.cmd == "impor-icd":
         asyncio.run(impor_icd(a.csv, a.versi))
+    elif a.cmd == "impor-spesimen":
+        from app.services.impor_spesimen import impor_spesimen
+        try:
+            asyncio.run(impor_spesimen(a.berkas, a.sumber, a.versi))
+        except (ValueError, OSError) as exc:
+            raise SystemExit(str(exc)) from exc
     elif a.cmd == "impor-obat":
         asyncio.run(impor_obat(a.csv))
     elif a.cmd == "impor-kfa-obat":

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Label Spesimen · SIMRZ</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 1rem; color: #000; background: #fff; }
+    .kontrol { margin-bottom: 1rem; }
+    .kontrol form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
+    .pratinjau + .pratinjau { margin-top: .8rem; }
+    .pratinjau > p { margin: 0 0 .3rem; }
+    .label {
+      width: {{ lebar_mm }}mm; height: {{ tinggi_mm }}mm;
+      box-sizing: border-box; padding: 1mm; outline: 1px solid #aaa;
+      display: flex; flex-direction: column; justify-content: center;
+    }
+    .label p { margin: 0; font-size: 8pt; line-height: 1.15; }
+    .sebaris { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .identitas { display: flex; align-items: baseline; gap: .8mm; }
+    .identitas strong { flex-shrink: 0; }
+    .label svg { display: block; width: 100%; height: {{ 8 if ukuran == 'tabung' else 12 }}mm; flex-shrink: 0; }
+    @page { size: {{ lebar_mm }}mm {{ tinggi_mm }}mm; margin: 0; }
+    @media print {
+      body { margin: 0; }
+      .kontrol { display: none; }
+      .pratinjau + .pratinjau { margin: 0; }
+      .pratinjau { break-inside: avoid; }
+      .pratinjau:not(:last-child) { break-after: page; }
+      .label { outline: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="kontrol">
+    <h1>Label spesimen</h1>
+    <a href="/penunjang/laboratorium/{{ order.id }}/spesimen">Kembali ke spesimen</a>
+    <form method="get">
+      {% if semua %}<input type="hidden" name="semua" value="true">{% endif %}
+      <label for="ukuran">Ukuran stiker</label>
+      <select id="ukuran" name="ukuran">
+        {% for kode, (lebar, tinggi, nama) in ukuran_stiker.items() %}
+        <option value="{{ kode }}"{% if kode == ukuran %} selected{% endif %}>{{ lebar }} × {{ tinggi }} mm · {{ nama }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">Terapkan</button>
+      {% if labels %}<button type="button" onclick="window.print()">Cetak stiker</button>{% endif %}
+    </form>
+    <p>Pilih ukuran media yang sama pada printer, skala 100%, serta matikan header dan footer browser.</p>
+    {% if semua %}<p>Satu ukuran berlaku per sesi cetak. Untuk wadah campuran, buka stiker per pesanan guna mencetak pada ukuran berbeda.</p>{% endif %}
+    {% if terlalu_panjang %}
+    <p>Pilih stiker yang lebih lebar untuk barcode {{ terlalu_panjang|map(attribute='identitas')|join(', ') }}.</p>
+    {% endif %}
+    {% if menunggu %}
+    <h2>Spesimen tanpa stiker siap cetak</h2>
+    <ul>
+      {% for item in menunggu %}
+      <li>{{ item.pemeriksaan }}{% if item.identitas %} · {{ item.identitas }}{% endif %}{% if item.jenis %} · {{ item.jenis }}{% endif %}
+        · {{ 'Spesimen ditolak' if item.status == 'ditolak' else 'Periksa ID spesimen' if item.status == 'diterima' else 'Menunggu penerimaan' }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if ada_lainnya %}<p>Tampilan dibatasi hingga 50 pesanan. Buka pesanan lainnya dari Worklist.</p>{% endif %}
+  </header>
+  {% for item in labels %}
+  <div class="pratinjau">
+    {% if semua and item.ukuran_saran != ukuran %}
+    {% set saran = ukuran_stiker[item.ukuran_saran] %}
+    <p class="kontrol"><a href="/penunjang/laboratorium/{{ item.order_id }}/spesimen/label?ukuran={{ item.ukuran_saran }}">Buka {{ item.identitas }} · {{ item.jenis }} pada {{ saran[0] }} × {{ saran[1] }} mm</a></p>
+    {% endif %}
+    <article class="label">
+      <p class="sebaris" title="{{ pasien.nama_lengkap }}"><strong>{{ pasien.nama_lengkap }}</strong></p>
+      <p class="sebaris">RM {{ pasien.no_rm }}{% if ukuran != 'tabung' %} · {{ item.pemeriksaan }}{% endif %}</p>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {{ item.lebar }} 40" preserveAspectRatio="none"
+           role="img" aria-label="Barcode {{ item.identitas }}" shape-rendering="crispEdges">
+        <rect width="{{ item.lebar }}" height="40" fill="white"/>
+        {% for posisi, lebar in item.batang %}<rect x="{{ posisi }}" width="{{ lebar }}" height="40" fill="black"/>{% endfor %}
+      </svg>
+      <p class="identitas"><strong>{{ item.identitas }}</strong><span class="sebaris" title="{{ item.jenis }}">· {{ item.jenis }}</span></p>
+    </article>
+  </div>
+  {% endfor %}
+</body>
+</html>

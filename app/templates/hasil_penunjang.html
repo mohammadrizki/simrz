@@ -2,30 +2,136 @@
 
 {% block title %}Hasil {{ jenis|capitalize }} · SIMRZ{% endblock %}
 {% block content %}
-<section class="max-w-2xl space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+{% macro nilai_isian(nama, indeks) %}{% set values = isian.get(nama, []) %}{{ values[indeks] if indeks < values|length else '' }}{% endmacro %}
+{% if jenis == 'laboratorium' %}
+<style>
+  .input-hasil-lab { container: input-hasil-lab / inline-size; min-width: 0; }
+  .input-hasil-lab table { table-layout: fixed; width: 100%; }
+  .input-hasil-lab :is(th, td) { vertical-align: top; overflow-wrap: anywhere; }
+  .input-hasil-lab :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+  .input-hasil-lab [data-label-seluler] { display: none; }
+  @container input-hasil-lab (max-width: 40rem) {
+    .input-hasil-lab :is(table, tbody, tr, th, td) { display: block; width: auto; }
+    .input-hasil-lab :is(thead, colgroup) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .input-hasil-lab [data-label-seluler] { display: block; }
+  }
+</style>
+{% endif %}
+<section class="{{ 'w-full min-w-0' if jenis == 'laboratorium' else 'max-w-2xl' }} space-y-3 rounded-xl border border-ui-line bg-ui-content p-4">
   <h1 class="text-xl font-semibold">Hasil {{ jenis|capitalize }}</h1>
   <p class="text-sm">{{ pasien.nama_lengkap }} · {{ pasien.no_rm }} · {{ order.pemeriksaan }}</p>
   {% include "partials/informasi_penunjang.html" %}
   <form method="post" action="/penunjang/{{ jenis }}/{{ order.id }}/status" class="grid gap-3 text-sm">
     <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
     <input type="hidden" name="status" value="selesai">
+    {% if pesan_validasi %}
+    <div role="alert" class="rounded-lg border border-red-500 bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
+      <p class="font-semibold">Hasil belum diterbitkan</p>
+      <p>{{ pesan_validasi }} Isian Anda masih tersedia di bawah.</p>
+    </div>
+    {% endif %}
     {% if jenis == 'laboratorium' %}
-    <fieldset class="space-y-2">
-      <legend class="font-semibold">Parameter hasil</legend>
-      {% for item in panel_lab or ([none] * 6) %}
-      <div class="grid gap-2 rounded-lg border border-ui-line p-2 sm:grid-cols-2">
-        <label class="grid gap-1">Parameter<input name="parameter_hasil" maxlength="120" value="{{ item.nama if item else '' }}"{% if item %} readonly{% endif %} class="rounded-lg border border-ui-control-line p-2"></label>
-        <label class="grid gap-1">Nilai<input name="nilai_hasil" maxlength="150" class="rounded-lg border border-ui-control-line p-2"></label>
-        <label class="grid gap-1">Satuan<input name="satuan_hasil" maxlength="120" value="{{ item.satuan if item else '' }}"{% if item %} readonly{% endif %} class="rounded-lg border border-ui-control-line p-2"></label>
-        <label class="grid gap-1">Rentang rujukan<input name="rujukan_hasil" maxlength="120" value="{{ item.rujukan if item else '' }}"{% if item %} readonly{% endif %} class="rounded-lg border border-ui-control-line p-2"></label>
-        <label class="grid gap-1 sm:col-span-2">Catatan parameter<input name="catatan_hasil" maxlength="150" class="rounded-lg border border-ui-control-line p-2"></label>
-      </div>
-      {% endfor %}
+    {% if tanggal_acuan_lab %}
+    <fieldset class="grid gap-2 rounded-lg border border-ui-line p-3">
+      <legend class="font-semibold">Acuan usia untuk nilai rujukan</legend>
+      <label class="grid gap-1">Tanggal pengambilan spesimen
+        <input name="tanggal_acuan_lab" type="date" required value="{{ tanggal_acuan_lab.isoformat() }}" class="w-fit rounded-lg border border-ui-control-line p-2">
+      </label>
+      <p class="text-ui-muted">Periksa tanggal setempat sebelum menerbitkan hasil. Rujukan ditentukan kembali dari tanggal ini saat penerbitan.</p>
+      {% if pakai_usia_jam %}
+      <label class="grid gap-1">Usia terverifikasi saat pengambilan (jam penuh)
+        <input name="usia_jam_lab" value="{{ isian.get('usia_jam_lab', '') }}" type="number" min="0" max="1000000" step="1" class="w-40 rounded-lg border border-ui-control-line p-2">
+      </label>
+      <p class="text-ui-muted">Isi bila waktu lahir dan pengambilan diketahui. Aturan jam memakai isian ini.</p>
+      {% endif %}
     </fieldset>
-    <label class="flex items-center gap-2"><input type="checkbox" name="hasil_kritis" value="true"> Tandai hasil kritis sesuai kebijakan fasilitas</label>
+    {% endif %}
+    {% set kontrol = 'w-full rounded-lg border border-ui-control-line p-2' %}
+    <div class="input-hasil-lab rounded-lg border border-ui-line">
+      <table role="table" class="text-left">
+        <caption class="border-b border-ui-line p-3 text-left font-semibold">Input hasil laboratorium</caption>
+        <colgroup><col style="width:28%"><col style="width:30%"><col style="width:22%"><col style="width:20%"></colgroup>
+        <thead role="rowgroup" class="bg-ui-toolbar">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="p-3">Parameter</th>
+            <th scope="col" role="columnheader" class="p-3">Hasil</th>
+            <th scope="col" role="columnheader" class="p-3">Satuan &amp; rujukan</th>
+            <th scope="col" role="columnheader" class="p-3">Catatan</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {% for item in panel_lab or ([none] * 6) %}
+          {% set indeks = loop.index0 %}
+          {% set salah = indeks == baris_salah %}
+          {% set tipe_isian = nilai_isian('tipe_hasil', indeks) %}
+          {% set tampilan_isian = nilai_isian('tampilan_hasil', indeks) %}
+          {% set label = item.nama if item else 'baris ' ~ loop.index %}
+          {% set tipe_panel = (item.tipe|default('') or ('kuantitatif' if item.bawah or item.atas else '')) if item else '' %}
+          <tr role="row" data-baris-hasil-lab class="border-t border-ui-line">
+            <th scope="row" role="rowheader" class="space-y-1 px-3 py-2 text-left font-normal">
+              {% if item %}
+              <span class="block font-semibold">{{ item.nama }}</span>
+              <input type="hidden" name="parameter_hasil" value="{{ item.nama }}">
+              {% if item.metode %}<span class="block text-xs text-ui-muted">{{ item.metode }}</span>{% endif %}
+              {% else %}
+              <input name="parameter_hasil" maxlength="120" value="{{ nilai_isian('parameter_hasil', indeks) }}" aria-label="Parameter {{ label }}" placeholder="Nama parameter" class="{{ kontrol }}">
+              {% endif %}
+              {% if tipe_panel %}
+              <span class="block text-xs text-ui-muted">{{ tipe_panel|capitalize }}</span>
+              <input type="hidden" name="tipe_hasil" value="{{ tipe_panel }}">
+              {% else %}
+              <select name="tipe_hasil" aria-label="Tipe hasil {{ label }}" class="{{ kontrol }}">
+                <option value="kualitatif"{% if tipe_isian == 'kualitatif' %} selected{% endif %}>Kualitatif</option>
+                <option value="kuantitatif"{% if tipe_isian == 'kuantitatif' %} selected{% endif %}>Kuantitatif</option>
+                <option value="deskriptif"{% if tipe_isian == 'deskriptif' %} selected{% endif %}>Deskriptif</option>
+              </select>
+              {% endif %}
+            </th>
+            <td role="cell" class="space-y-1 px-3 py-2">
+              <span data-label-seluler class="text-xs text-ui-muted">Hasil</span>
+              {% if tipe_panel in ('kuantitatif', 'kualitatif') or (item and item.tampilan == 'ringkas') %}
+              <input name="nilai_hasil" value="{{ nilai_isian('nilai_hasil', indeks) }}" maxlength="{{ 4000 if tipe_panel == 'deskriptif' else 150 }}"{% if tipe_panel == 'kuantitatif' %} inputmode="decimal"{% endif %} aria-label="Hasil {{ label }}"{% if salah %} aria-invalid="true" aria-describedby="galat-hasil-{{ indeks }}" autofocus{% endif %} class="{{ kontrol }}{% if salah %} border-red-600{% endif %}">
+              {% else %}
+              <textarea name="nilai_hasil" maxlength="4000" rows="{{ 4 if tipe_panel == 'deskriptif' else 2 }}" aria-label="Hasil {{ label }}"{% if salah %} aria-invalid="true" aria-describedby="galat-hasil-{{ indeks }}" autofocus{% endif %} class="{{ kontrol }}{% if salah %} border-red-600{% endif %}">{{ nilai_isian('nilai_hasil', indeks) }}</textarea>
+              {% endif %}
+              {% if salah %}<p id="galat-hasil-{{ indeks }}" class="text-xs font-medium text-red-800 dark:text-red-300">{{ pesan_validasi }}</p>{% endif %}
+              {% if item and item.tampilan|default('') %}
+              <input type="hidden" name="tampilan_hasil" value="{{ item.tampilan }}">
+              {% elif tipe_panel not in ('kuantitatif', 'kualitatif') %}
+              <select name="tampilan_hasil" aria-label="Tampilan deskripsi {{ label }}" class="{{ kontrol }}">
+                <option value="">Tampilan otomatis</option>
+                <option value="ringkas"{% if tampilan_isian == 'ringkas' %} selected{% endif %}>Tampilan ringkas</option>
+                <option value="narasi"{% if tampilan_isian == 'narasi' %} selected{% endif %}>Tampilan narasi</option>
+              </select>
+              {% else %}
+              <input type="hidden" name="tampilan_hasil" value="">
+              {% endif %}
+            </td>
+            <td role="cell" class="space-y-1 px-3 py-2">
+              {% if item %}
+              <span data-label-seluler class="text-xs text-ui-muted">Satuan &amp; rujukan</span>
+              <span class="block">{{ item.satuan or '—' }}</span>
+              <span class="block text-xs text-ui-muted">{{ item.rujukan or 'Rujukan belum diatur' }}</span>
+              <input type="hidden" name="satuan_hasil" value="{{ item.satuan }}">
+              <input type="hidden" name="rujukan_hasil" value="{{ item.rujukan }}">
+              {% else %}
+              <input name="satuan_hasil" value="{{ nilai_isian('satuan_hasil', indeks) }}" maxlength="120" aria-label="Satuan {{ label }}" placeholder="Satuan" class="{{ kontrol }}">
+              <input name="rujukan_hasil" value="{{ nilai_isian('rujukan_hasil', indeks) }}" maxlength="120" aria-label="Rentang rujukan {{ label }}" placeholder="Rentang rujukan" class="{{ kontrol }}">
+              {% endif %}
+            </td>
+            <td role="cell" class="px-3 py-2">
+              <span data-label-seluler class="text-xs text-ui-muted">Catatan</span>
+              <input name="catatan_hasil" value="{{ nilai_isian('catatan_hasil', indeks) }}" maxlength="150" aria-label="Catatan {{ label }}" class="{{ kontrol }}">
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <label class="flex items-center gap-2"><input type="checkbox" name="hasil_kritis" value="true"{% if isian.get('hasil_kritis') == 'true' %} checked{% endif %}> Tandai hasil kritis sesuai kebijakan fasilitas</label>
     {% endif %}
     <label class="grid gap-1">Hasil pemeriksaan{% if jenis == 'laboratorium' %} / narasi tambahan{% endif %}
-      <textarea name="hasil"{% if jenis != 'laboratorium' %} required{% endif %} maxlength="5000" rows="8" class="rounded-lg border border-slate-300 p-2"></textarea>
+      <textarea name="hasil"{% if jenis != 'laboratorium' %} required{% endif %} maxlength="5000" rows="8" class="rounded-lg border border-slate-300 p-2">{{ isian.get('hasil', '') }}</textarea>
     </label>
     <p class="text-slate-600">Terbitkan hasil untuk menampilkannya di ruang kerja kunjungan dan menyelesaikan permintaan.</p>
     <div class="flex items-center gap-3">

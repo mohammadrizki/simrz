@@ -123,9 +123,9 @@
                       <input name="kode_panel" maxlength="40" value="{{ item.panel_laboratorium.kode if item.panel_laboratorium else '' }}" class="w-64 max-w-full rounded-lg border border-ui-control-line p-2">
                     </label>
                     <label class="grid gap-1">Parameter panel · satu per baris
-                      <textarea name="parameter_panel" rows="5" maxlength="6000" class="rounded-lg border border-ui-control-line p-2">{% if item.panel_laboratorium %}{% for p in item.panel_laboratorium.parameter %}{{ p.nama }}|{{ p.satuan }}|{{ p.rujukan }}|{{ p.bawah }}|{{ p.atas }}{{ '\n' if not loop.last }}{% endfor %}{% endif %}</textarea>
+                      <textarea name="parameter_panel" rows="5" maxlength="6000" class="rounded-lg border border-ui-control-line p-2">{% if item.panel_laboratorium %}{% for p in item.panel_laboratorium.parameter %}{% if p.kode_master %}@{{ p.kode_master }}{% if p.urutan %}|{{ p.urutan }}{% endif %}{% else %}{{ p.nama }}|{{ p.satuan }}|{{ p.rujukan }}|{{ p.bawah }}|{{ p.atas }}|{{ p.tipe|default('') }}|{{ p.tampilan|default('') }}{% endif %}{{ '\n' if not loop.last }}{% endfor %}{% endif %}</textarea>
                     </label>
-                    <p class="text-ui-muted">Gunakan urutan nama | satuan | rentang rujukan | batas kritis bawah | batas kritis atas. Batas kritis bersifat opsional.</p>
+                    <p class="text-ui-muted">Gunakan @KODE untuk parameter dari master atau @KODE|nomor untuk urutan khusus di panel ini. Definisi langsung memakai nama | satuan | rentang rujukan | batas kritis bawah | batas kritis atas | tipe hasil | tampilan. Untuk deskripsi, tampilan opsional bisa diisi ringkas atau narasi. Tipe yang tersedia adalah kuantitatif, kualitatif, dan deskriptif. Batas kritis angka hanya untuk tipe kuantitatif.</p>
                     <button class="w-fit rounded-lg bg-ui-action px-3 py-2 font-semibold text-ui-on-action">Simpan pengaturan laboratorium</button>
                   </form>
                 </details>

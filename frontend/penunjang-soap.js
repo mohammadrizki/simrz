@@ -135,7 +135,7 @@ export function pasangPenunjangSoap(editor, panel) {
         const response = await fetch('/penunjang/katalog', {
           method: 'POST',
           headers: { 'X-CSRF-Token': token },
-          body: new URLSearchParams({ jenis: baru.jenis, q: baru.q }),
+          body: new URLSearchParams({ jenis: baru.jenis, q: baru.q, kunjungan_id: form.dataset.kunjunganId }),
           signal: request.signal,
         });
         if (!response.ok) throw new Error('Katalog tidak dapat dimuat');

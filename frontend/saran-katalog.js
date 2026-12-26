@@ -22,6 +22,7 @@ for (const wrapper of document.querySelectorAll('[data-katalog]')) {
     if (q.length < 2 || (jenis && !layanan)) return;
     const body = new URLSearchParams({ q });
     if (layanan) body.set('jenis', layanan);
+    if (wrapper.dataset.kunjunganId) body.set('kunjungan_id', wrapper.dataset.kunjunganId);
     const controller = new AbortController();
     pencarian = controller;
     timer = setTimeout(async () => {

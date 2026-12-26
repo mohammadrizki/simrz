@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -44,6 +44,7 @@ class PermintaanPenunjang(Base):
     riwayat_spesimen: Mapped[list | None] = mapped_column(JSON)
     spesimen_diterima_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tat_target_menit: Mapped[int | None]
+    konfigurasi_komponen_lab: Mapped[dict | None] = mapped_column(JSON)
     hasil_terstruktur: Mapped[list | None] = mapped_column(JSON)
     kritis_terbuka: Mapped[bool | None]
     notifikasi_kritis: Mapped[dict | None] = mapped_column(JSON)
@@ -70,3 +71,60 @@ class KatalogPemeriksaan(Base):
     jenis: Mapped[str] = mapped_column(String(12), primary_key=True)
     kode: Mapped[str] = mapped_column(String(40), primary_key=True)
     nama: Mapped[str] = mapped_column(String(150))
+    identitas_komponen_lab: Mapped[bool] = mapped_column(server_default=false())
+
+
+class ParameterLaboratorium(Base):
+    __tablename__ = "parameter_laboratorium"
+    __table_args__ = (
+        CheckConstraint("urutan BETWEEN 1 AND 99999", name="ck_parameter_laboratorium_urutan"),
+        Index("ix_parameter_laboratorium_urutan", "urutan", "kode"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kode: Mapped[str] = mapped_column(String(40), unique=True)
+    definisi: Mapped[dict] = mapped_column(JSON, nullable=False)
+    urutan: Mapped[int]
+
+
+class PanelLaboratorium(Base):
+    __tablename__ = "panel_laboratorium"
+    __table_args__ = (
+        UniqueConstraint("lokasi_id", "kode", name="uq_panel_lab_lokasi_kode"),
+        ForeignKeyConstraint(["jenis", "kode"], ["katalog_pemeriksaan.jenis", "katalog_pemeriksaan.kode"]),
+        CheckConstraint("jenis = 'laboratorium'", name="ck_panel_lab_jenis"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lokasi_id: Mapped[int] = mapped_column(ForeignKey("lokasi.id"))
+    jenis: Mapped[str] = mapped_column(String(12), server_default="laboratorium")
+    kode: Mapped[str] = mapped_column(String(40))
+    parameter: Mapped[list] = mapped_column(JSON)
+    pengaturan: Mapped[dict | None] = mapped_column(JSON)
+
+
+class TerminologiSpesimen(Base):
+    __tablename__ = "terminologi_spesimen"
+
+    sistem: Mapped[str] = mapped_column(String(32), primary_key=True)
+    kode: Mapped[str] = mapped_column(String(24), primary_key=True)
+    label: Mapped[str] = mapped_column(String(255))
+    display: Mapped[str] = mapped_column(String(255))
+    versi: Mapped[str] = mapped_column(String(80))
+
+
+class SistemSampelLoinc(Base):
+    __tablename__ = "sistem_sampel_loinc"
+
+    pemeriksaan: Mapped[str] = mapped_column(String(24), primary_key=True)
+    kode: Mapped[str] = mapped_column(String(24), primary_key=True)
+
+
+class PemeriksaanLoinc(Base):
+    __tablename__ = "pemeriksaan_loinc"
+
+    kode: Mapped[str] = mapped_column(String(24), primary_key=True)
+    nama: Mapped[str] = mapped_column(Text)
+    pencarian: Mapped[str] = mapped_column(Text)
+    panel: Mapped[bool]
+    peringkat: Mapped[int | None]

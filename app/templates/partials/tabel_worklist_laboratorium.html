@@ -4,6 +4,7 @@
   {%- if lokasi_id is not none -%}{%- set parameter = dict(parameter, lokasi_id=lokasi_id) -%}{%- endif -%}
   {%- if unit_id is not none -%}{%- set parameter = dict(parameter, unit_id=unit_id) -%}{%- endif -%}
   {%- if tat -%}{%- set parameter = dict(parameter, tat=tat) -%}{%- endif -%}
+  {%- if tahap_lab -%}{%- set parameter = dict(parameter, tahap_lab=tahap_lab) -%}{%- endif -%}
   {{- path -}}?{{ parameter|urlencode }}
 {%- endmacro %}
 <section id="tabel-worklist-laboratorium" class="overflow-hidden rounded-xl border border-ui-line bg-ui-content"
@@ -46,11 +47,11 @@
           </td>
           <td class="p-3">
             {% if row.kritis_terbuka %}
-            <a href="/penunjang/laboratorium/{{ row.id }}/spesimen" class="font-medium text-ui-on-selection underline">Tindak lanjuti hasil kritis</a>
+            <a href="/penunjang/laboratorium/{{ row.id }}/spesimen" class="font-medium text-ui-on-selection underline">{{ label_tahap_lab[row.tahap_lab] }}</a>
             {% elif row.status == 'diproses' %}
-            <a href="/penunjang/laboratorium/{{ row.id }}/hasil" class="font-medium text-ui-on-selection underline">Isi hasil</a>
+            <a href="/penunjang/laboratorium/{{ row.id }}/hasil" class="font-medium text-ui-on-selection underline">{{ label_tahap_lab[row.tahap_lab] }}</a>
             {% else %}
-            <a href="/penunjang/laboratorium/{{ row.id }}/spesimen" class="font-medium text-ui-on-selection underline">Kelola spesimen</a>
+            <a href="/penunjang/laboratorium/{{ row.id }}/spesimen" class="font-medium text-ui-on-selection underline">{{ label_tahap_lab[row.tahap_lab] }}</a>
             {% endif %}
           </td>
         </tr>

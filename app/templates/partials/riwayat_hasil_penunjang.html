@@ -1,3 +1,4 @@
+{% from "partials/hasil_laboratorium.html" import hasil_laboratorium %}
 {% from "partials/waktu.html" import waktu_kunjungan %}
 
 {% macro hasil_penunjang(order, penerbit, riwayat) %}
@@ -18,11 +19,11 @@
   {% endfor %}
   <div class="py-2">
     <p class="text-xs text-slate-600">Hasil awal · {{ penerbit }} · {{ waktu_kunjungan(order.hasil_at) }}</p>
-    <p class="whitespace-pre-wrap break-words">{{ order.hasil }}</p>
+    {{ hasil_laboratorium(order) }}
   </div>
 </details>
 {% else %}
 <p class="mt-1 text-xs text-slate-600">{{ penerbit }} · {{ waktu_kunjungan(order.hasil_at) }}</p>
-<p class="mt-2 whitespace-pre-wrap break-words">{{ order.hasil }}</p>
+{{ hasil_laboratorium(order) }}
 {% endif %}
 {% endmacro %}
