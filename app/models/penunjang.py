@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, false, func
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -72,6 +72,7 @@ class KatalogPemeriksaan(Base):
     kode: Mapped[str] = mapped_column(String(40), primary_key=True)
     nama: Mapped[str] = mapped_column(String(150))
     identitas_komponen_lab: Mapped[bool] = mapped_column(server_default=false())
+    aktif: Mapped[bool] = mapped_column(server_default=true())
 
 
 class ParameterLaboratorium(Base):
@@ -85,6 +86,7 @@ class ParameterLaboratorium(Base):
     kode: Mapped[str] = mapped_column(String(40), unique=True)
     definisi: Mapped[dict] = mapped_column(JSON, nullable=False)
     urutan: Mapped[int]
+    aktif: Mapped[bool] = mapped_column(server_default=true())
 
 
 class PanelLaboratorium(Base):
@@ -101,6 +103,7 @@ class PanelLaboratorium(Base):
     kode: Mapped[str] = mapped_column(String(40))
     parameter: Mapped[list] = mapped_column(JSON)
     pengaturan: Mapped[dict | None] = mapped_column(JSON)
+    aktif: Mapped[bool] = mapped_column(server_default=true())
 
 
 class TerminologiSpesimen(Base):

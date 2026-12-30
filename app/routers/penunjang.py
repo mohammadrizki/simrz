@@ -16,7 +16,7 @@ from app.models.auth import PERAN_DOKTER, PERAN_PENUNJANG
 from app.services import cakupan_petugas as cakupan
 from app.services.label_spesimen import UKURAN_STIKER, barcode_spesimen, identitas_spesimen_baru, ukuran_stiker_bawaan
 from app.services.kunjungan import kunjungan_untuk_order, menit_berlalu, sebagai_utc
-from app.services.laboratorium import LABEL_HASIL_KRITIS, NilaiKuantitatifTidakValid, SISTEM_LOINC, SISTEM_SNOMED_CT, SPESIMEN_SNOMED, aturan_order_komponen_lab, hasil_parameter, panel_dengan_rujukan, panel_pesanan, persyaratan_spesimen, persyaratan_spesimen_banyak, ringkas_parameter, spesimen_terpilih
+from app.services.laboratorium import LABEL_HASIL_KRITIS, NilaiKuantitatifTidakValid, SISTEM_LOINC, SISTEM_SNOMED_CT, SPESIMEN_SNOMED, aturan_order_komponen_lab, kode_lab_aktif, hasil_parameter, panel_dengan_rujukan, panel_pesanan, persyaratan_spesimen, persyaratan_spesimen_banyak, ringkas_parameter, spesimen_terpilih
 from app.services.profil_fasilitas import layanan_lokasi
 from app.services.workflow import log
 from app.templating import templates
@@ -86,16 +86,17 @@ async def cari_katalog(
     if len(istilah) != 1:
         katalog = KatalogPemeriksaan
         query = select(katalog.kode, katalog.nama).where(
-            katalog.jenis == jenis, katalog.identitas_komponen_lab.is_(False),
+            katalog.jenis == jenis, katalog.aktif.is_(True), katalog.identitas_komponen_lab.is_(False),
         )
         if jenis == "laboratorium":
+            query = query.where(kode_lab_aktif(lokasi_id))
             tersembunyi, terpisah = await aturan_order_komponen_lab(db, lokasi_id)
             if tersembunyi or terpisah:
                 query = query.where(katalog.kode.not_in(tersembunyi.union(terpisah)))
             if terpisah:
                 parameter = ParameterLaboratorium
                 query = query.union_all(select(parameter.kode, parameter.definisi["nama"].as_string().label("nama"))
-                                        .where(parameter.kode.in_(terpisah)))
+                                        .where(parameter.kode.in_(terpisah), parameter.aktif.is_(True)))
         pilihan = query.subquery()
         hasil = (await db.execute(select(pilihan.c.kode, pilihan.c.nama).where(
             or_(pilihan.c.kode.istartswith(istilah, autoescape=True),
@@ -105,16 +106,22 @@ async def cari_katalog(
     return JSONResponse([dict(row) for row in hasil], headers={"Cache-Control": "no-store"})
 
 
-async def pilih_pemeriksaan_order(db, jenis, kode, aturan_lab):
-    katalog = await db.get(KatalogPemeriksaan, (jenis, kode))
+async def pilih_pemeriksaan_order(db, jenis, kode, aturan_lab, lokasi_id):
+    katalog = await db.get(KatalogPemeriksaan, (jenis, kode), with_for_update={"read": True})
     paket, terpisah = aturan_lab
     if jenis != "laboratorium":
-        return (katalog.nama if katalog else None), None
+        return (katalog.nama if katalog and katalog.aktif else None), None
+    if katalog and not await db.scalar(select(KatalogPemeriksaan.kode).where(
+        KatalogPemeriksaan.jenis == jenis, KatalogPemeriksaan.kode == kode, kode_lab_aktif(lokasi_id),
+    )):
+        return None, None
     if kode in paket:
         raise HTTPException(422, "Pemeriksaan ini dipesan melalui panel tarif tunggal.")
     if kode not in terpisah:
         return (katalog.nama if katalog and not katalog.identitas_komponen_lab else None), None
-    parameter = await db.scalar(select(ParameterLaboratorium).where(ParameterLaboratorium.kode == kode))
+    parameter = await db.scalar(select(ParameterLaboratorium).where(
+        ParameterLaboratorium.kode == kode, ParameterLaboratorium.aktif.is_(True),
+    ).with_for_update(read=True))
     if parameter is None:
         return None, None
     tarif = terpisah[kode]
@@ -152,7 +159,7 @@ async def buat_permintaan(
     konfigurasi = None
     if kode_pemeriksaan:
         aturan = await aturan_order_komponen_lab(db, kunjungan.lokasi_id) if jenis == "laboratorium" else (set(), {})
-        nama, konfigurasi = await pilih_pemeriksaan_order(db, jenis, kode_pemeriksaan, aturan)
+        nama, konfigurasi = await pilih_pemeriksaan_order(db, jenis, kode_pemeriksaan, aturan, kunjungan.lokasi_id)
         if nama is None:
             raise HTTPException(422, "Kode pemeriksaan tidak tersedia untuk layanan ini.")
         if nama != pemeriksaan:
@@ -228,7 +235,7 @@ async def kirim_penunjang_soap(
                   if any(item.jenis == "laboratorium" for item in kiriman.item) else (set(), {}))
         orders = []
         for id_item, item in zip(ids, kiriman.item, strict=True):
-            nama, konfigurasi = await pilih_pemeriksaan_order(db, item.jenis, item.kode, aturan)
+            nama, konfigurasi = await pilih_pemeriksaan_order(db, item.jenis, item.kode, aturan, kunjungan.lokasi_id)
             if nama != item.nama:
                 raise HTTPException(409, "Katalog telah berubah. Pilih ulang parameter sebelum mengirim.")
             orders.append(PermintaanPenunjang(
@@ -484,6 +491,7 @@ async def catat_spesimen_lab(
     jenis_spesimen: Annotated[str, Form(max_length=80)] = "",
     spesimen_snomed: Annotated[str, Form(max_length=18)] = "",
     alasan: Annotated[str, Form(max_length=500)] = "",
+    barcode_dipindai: Annotated[str, Form(max_length=100)] = "",
     user: User = Depends(pelaksana), db: AsyncSession = Depends(get_db),
 ):
     order, pasien, kunjungan, lokasi = await data_pesanan_lab(db, user, order_id, kunci=True)
@@ -512,6 +520,9 @@ async def catat_spesimen_lab(
         coding = riwayat[-1].get("coding")
     if aksi != "ulang" and not (identitas and jenis_spesimen):
         raise HTTPException(422, "Isi identitas dan jenis spesimen.")
+    hasil_pindai = barcode_dipindai.strip()
+    if aksi == "diterima" and hasil_pindai and hasil_pindai != identitas:
+        raise HTTPException(422, "Hasil pindai berbeda dari ID spesimen pada pesanan ini.")
     if aksi == "ditolak" and not alasan:
         raise HTTPException(422, "Isi alasan penolakan spesimen.")
     if aksi in ("diambil", "diterima") and order.spesimen_status in (None, "ulang") and any(
@@ -525,6 +536,8 @@ async def catat_spesimen_lab(
         "waktu": waktu.isoformat(), "petugas_id": user.id, "petugas": user.nama_lengkap,
     }]
     if aksi == "diterima":
+        if hasil_pindai:
+            order.riwayat_spesimen[-1]["barcode_terverifikasi"] = True
         order.spesimen_diterima_at = waktu
         _, order.tat_target_menit, _ = await persyaratan_spesimen(db, lokasi, order.kode_pemeriksaan, order.konfigurasi_komponen_lab)
     elif aksi == "ditolak":

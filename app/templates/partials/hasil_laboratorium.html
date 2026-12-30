@@ -1,3 +1,7 @@
+{% macro penanda_hasil_lab(item) %}
+{% if item.kritis %}<strong class="text-red-800 dark:text-red-300">Kritis</strong>
+{% elif item.di_luar_rujukan %}<strong class="text-ui-muted">{{ item.di_luar_rujukan|capitalize }}</strong>{% endif %}
+{% endmacro %}
 {% macro hasil_laboratorium(order) %}
 {% set hasil = order.hasil_terstruktur or [] %}
 {% if order.jenis != 'laboratorium' or not hasil %}
@@ -15,11 +19,11 @@
       {% for item in bagian %}
       <tr class="border-t border-ui-line">
         <th scope="row" class="break-words p-2 align-top">{{ item.nama }}{% if item.metode %}<span class="block text-xs font-normal text-ui-muted">{{ item.metode }}</span>{% endif %}</th>
-        <td class="whitespace-pre-line break-words p-2">{{ item.nilai }}{% if item.kritis %} <strong class="text-red-800 dark:text-red-300">Kritis</strong>{% endif %}
+        <td class="whitespace-pre-line break-words p-2">{{ item.nilai }} {{ penanda_hasil_lab(item) }}
           {% if item.catatan %}<p class="mt-1 whitespace-pre-wrap text-xs text-ui-muted">{{ item.catatan }}</p>{% endif %}
         </td>
         <td class="p-2 align-top">{{ item.satuan or '—' }}</td>
-        <td class="p-2 align-top">{{ item.rujukan or '—' }}
+        <td class="p-2 align-top"><span class="whitespace-pre-line">{{ item.rujukan or '—' }}</span>
           {% if item.sumber_rujukan and item.sumber_rujukan.jenis == 'variasi' %}
           <span class="block text-xs text-ui-muted">Rujukan sesuai profil{% if item.sumber_rujukan.usia is not none %} · {{ item.sumber_rujukan.usia }} {{ item.sumber_rujukan.aturan.satuan }}{% endif %}</span>
           {% elif item.sumber_rujukan and item.sumber_rujukan.data_terbatas %}
@@ -36,8 +40,8 @@
 <section data-hasil-lab-narasi class="mt-3 rounded-lg border border-ui-line bg-ui-content p-3">
   <h4 class="font-semibold">{{ item.nama }}</h4>
   {% if item.metode %}<p class="text-xs text-ui-muted">{{ item.metode }}</p>{% endif %}
-  <p class="mt-1 whitespace-pre-wrap break-words">{{ item.nilai }}</p>
-  {% if item.satuan or item.rujukan %}<p class="mt-1 text-xs text-ui-muted">{{ item.satuan }}{% if item.rujukan %}{% if item.satuan %} · {% endif %}Rujukan {{ item.rujukan }}{% endif %}</p>{% endif %}
+  <p class="mt-1 whitespace-pre-wrap break-words">{{ item.nilai }} {{ penanda_hasil_lab(item) }}</p>
+  {% if item.satuan or item.rujukan %}<p class="mt-1 text-xs text-ui-muted">{{ item.satuan }}{% if item.rujukan %}{% if item.satuan %} · {% endif %}Rujukan <span class="whitespace-pre-line">{{ item.rujukan }}</span>{% endif %}</p>{% endif %}
   {% if item.catatan %}<p class="mt-1 whitespace-pre-wrap break-words text-xs text-ui-muted">{{ item.catatan }}</p>{% endif %}
 </section>
 {% endfor %}

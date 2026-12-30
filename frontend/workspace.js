@@ -21,7 +21,7 @@ if (sidebarToggle && sidebarContent) {
     sidebarToggle.setAttribute('aria-label', collapsed ? 'Bentangkan navigasi' : 'Lipat navigasi');
   }
 
-  let mobileCollapsed = true;
+  let mobileCollapsed = false;
   const desktopCollapsed = () => {
     try { return localStorage.getItem(preference) === 'true'; } catch { return false; }
   };

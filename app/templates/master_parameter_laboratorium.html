@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/ikon_aksi_lab.html" import ikon_aksi_lab %}
+{% from "partials/ikon_aksi_lab.html" import ikon_aksi_lab, kelas_aksi_lab %}
 {% block title %}Master Parameter Laboratorium · SIMRZ{% endblock %}
 {% block content %}
 <style>
@@ -14,7 +14,23 @@
 .master-lab :is(input,select,textarea) { box-sizing: border-box; }
 .master-lab :is([data-geser-parameter], [data-geser-anggota]) { touch-action: none; user-select: none; }
 .master-lab [data-tujuan-geser] { outline: 2px solid currentColor; outline-offset: -2px; }
-.master-lab .aksi-lab { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; min-height: 2rem; }
+.master-lab .aksi-lab {
+  display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
+  min-width: 2.25rem; min-height: 2.25rem; padding: .25rem .5rem;
+  border: 1px solid var(--ui-control-line); border-radius: .5rem;
+  font-size: .875rem; font-weight: 600; line-height: 1.2; text-decoration: none;
+}
+.master-lab .aksi-lab--utama { background: var(--ui-action); color: var(--ui-on-action); border-color: transparent; }
+.master-lab .aksi-lab--edit { background: var(--ui-selection); color: var(--ui-on-selection); }
+.master-lab .aksi-lab--netral { background: var(--ui-content); color: var(--ui-text); }
+.master-lab .aksi-lab--hapus { background: var(--ui-content); color: #b91c1c; border-color: currentColor; }
+.dark .master-lab .aksi-lab--hapus { color: #fca5a5; }
+.master-lab .aksi-lab:not(:disabled):hover { filter: brightness(.92); }
+.master-lab .aksi-lab:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.master-lab .aksi-lab:disabled { opacity: .45; cursor: not-allowed; }
+.master-lab .aksi-lab svg { flex: none; }
+.master-lab .aksi-lab:where(summary) { list-style: none; cursor: pointer; }
+.master-lab summary.aksi-lab::-webkit-details-marker { display: none; }
 .master-lab [hidden] { display: none !important; }
 @container master-lab (max-width: 41rem) {
   .master-lab table, .master-lab tbody, .master-lab tr, .master-lab :is(th,td) { display: block; width: auto; }
@@ -22,39 +38,42 @@
   .master-lab :is(th,td) { padding-block: .45rem; }
 }
 </style>
-<div class="master-lab space-y-4">
+<div class="master-lab space-y-4" data-master-lab>
   <a href="/fasilitas" class="font-medium text-ui-on-selection underline">Master Fasilitas</a>
   <h1 class="text-xl font-semibold">Master Parameter Laboratorium</h1>
+  {% if aksi_lab %}<p role="status" class="rounded-lg border border-ui-line bg-ui-support p-3 text-sm">{{ 'Item dihapus.' if aksi_lab == 'hapus' else 'Item dinonaktifkan. Riwayat tetap tersedia.' }}</p>{% endif %}
+  {% set dapat_diurutkan = not mode_tambah %}
+  {% set urut_parameter = dapat_diurutkan and parameter|selectattr('aktif')|selectattr('jenis', 'equalto', 'parameter')|list|length > 1 %}
+  {% set urut_panel = dapat_diurutkan and parameter|selectattr('aktif')|selectattr('jenis', 'equalto', 'panel')|list|length > 1 %}
   <div class="flex flex-wrap items-end justify-between gap-3">
     <form method="get" class="flex flex-wrap items-end gap-2 text-sm">
       <label class="grid min-w-0 gap-1">Cari kode, nama, atau lokasi
         <input name="q" value="{{ q }}" maxlength="100" class="w-full rounded-lg border border-ui-control-line p-2">
       </label>
-      <button class="rounded-lg border border-ui-control-line px-3 py-2">Cari</button>
+      <button type="submit" class="{{ kelas_aksi_lab('cari') }}">{{ ikon_aksi_lab('cari') }} Cari</button>
     </form>
+    <div class="ml-auto flex flex-wrap items-center gap-2">
+      {% if urut_parameter or urut_panel %}
+      <form data-form-urutan method="post" action="/fasilitas/parameter-laboratorium/urutan" hidden>
+        <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+        <input type="hidden" name="halaman" value="{{ halaman }}">
+        <input type="hidden" name="q" value="{{ q }}">
+        <button type="submit" class="{{ kelas_aksi_lab('simpan') }}" disabled>{{ ikon_aksi_lab('simpan') }} Simpan urutan</button>
+      </form>
+      {% endif %}
     <details class="relative">
-      <summary class="cursor-pointer rounded-lg bg-ui-action px-3 py-2 text-sm font-semibold text-ui-on-action">+ Tambah</summary>
+      <summary class="{{ kelas_aksi_lab('tambah') }}">{{ ikon_aksi_lab('tambah') }} Tambah</summary>
       <div class="absolute right-0 z-10 mt-1 grid rounded-lg border border-ui-line bg-ui-content p-2 shadow-lg">
         <a href="?{{ dict(q=q, halaman=halaman, tambah='parameter')|urlencode }}#baris-editor-lab" class="px-3 py-2 text-sm text-ui-on-selection hover:underline">Tunggal</a>
         <a href="?{{ dict(q=q, halaman=halaman, tambah='panel')|urlencode }}#baris-editor-lab" class="px-3 py-2 text-sm text-ui-on-selection hover:underline">Panel</a>
       </div>
     </details>
+    </div>
   </div>
-  {% set dapat_diurutkan = not mode_tambah %}
-  {% set urut_parameter = dapat_diurutkan and parameter|selectattr('jenis', 'equalto', 'parameter')|list|length > 1 %}
-  {% set urut_panel = dapat_diurutkan and parameter|selectattr('jenis', 'equalto', 'panel')|list|length > 1 %}
-  {% for jenis, aktif in [('parameter', urut_parameter), ('panel', urut_panel)] if aktif %}
-  <form data-form-urutan="{{ jenis }}" method="post" action="/fasilitas/parameter-laboratorium/urutan" class="flex flex-wrap items-center gap-2 text-sm" hidden>
-    <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
-    <input type="hidden" name="halaman" value="{{ halaman }}">
-    <input type="hidden" name="q" value="{{ q }}">
-    <input type="hidden" name="jenis" value="{{ jenis }}">
-    <p>{{ 'Geser panel untuk mengatur urutan daftar.' if jenis == 'panel' else 'Geser parameter untuk mengatur urutan hasil.' }}</p>
-    <button class="rounded-lg bg-ui-action px-3 py-2 text-ui-on-action" disabled>Simpan urutan {{ jenis }}</button>
-    <span role="status" data-status-urutan></span>
-  </form>
-  {% endfor %}
-  {% if urut_parameter or urut_panel %}<script type="module" src="/static/js/urutan-parameter-lab.js?v=3"></script>{% endif %}
+  {% if urut_parameter or urut_panel %}
+  <p role="status" data-status-urutan class="text-sm text-ui-muted" hidden></p>
+  {% endif %}
+  {% if urut_parameter or urut_panel %}<script type="module" src="/static/js/urutan-parameter-lab.js?v=4"></script>{% endif %}
   <div class="rounded-xl border border-ui-line bg-ui-content">
     <table class="text-left text-sm" role="table">
       <colgroup><col><col><col><col></colgroup>
@@ -70,20 +89,20 @@
         {% set data = item.definisi or {} %}
         {% set tunggal = item.jenis == 'parameter' %}
         {% set per_parameter = data.tipe_tagihan == 'panel_tarif_per_parameter' %}
-        {% set urutkan_baris = (tunggal and urut_parameter) or (item.jenis == 'panel' and urut_panel) %}
+        {% set urutkan_baris = item.aktif and ((tunggal and urut_parameter) or (item.jenis == 'panel' and urut_panel)) %}
         <tr class="border-t border-ui-line" role="row"{% if not tunggal %} data-panel-laboratorium="{{ item.kode }}" data-grup-panel="{{ item.jenis }}-{{ item.id }}"{% endif %}{% if urutkan_baris %} data-jenis-urut="{{ item.jenis }}" data-parameter-urut="{{ item.id }}" data-nomor-urut="{{ item.urutan }}"{% endif %}>
           <th scope="row" class="p-3 font-normal" role="rowheader">
             {% if urutkan_baris %}
-            <button type="button" data-geser-parameter hidden class="float-left mr-2 min-h-8 touch-none select-none cursor-grab rounded border border-ui-control-line px-2"
-              title="Geser atau gunakan Alt + panah atas/bawah" aria-label="Ubah urutan {{ item.nama }}">⠿</button>
+            <button type="button" data-geser-parameter hidden class="{{ kelas_aksi_lab('geser') }} float-left mr-2 cursor-grab"
+              title="Geser atau gunakan Alt + panah atas/bawah" aria-label="Ubah urutan {{ item.nama }}">{{ ikon_aksi_lab('geser') }}</button>
             {% endif %}
-            <span class="block font-semibold">{{ item.nama }}</span>
+            <span class="block font-semibold">{{ item.nama }}{% if not item.aktif %} <small class="rounded border border-ui-line px-1 text-ui-muted">Nonaktif</small>{% endif %}</span>
             <span class="block text-xs text-ui-muted">{{ item.kode }} · {{ ('Tunggal' if data.pemeriksaan_tunggal else 'Parameter') if tunggal else 'Panel tarif per parameter' if per_parameter else 'Panel tarif tunggal' }}{% if item.lokasi %} · {{ item.lokasi }}{% endif %}{% if item.urutan %} · Urutan {{ item.urutan }}{% endif %}</span>
-            <details class="mt-2">
+            <details class="mt-2"{% if not tunggal %} data-rincian-komponen-panel{% endif %}>
               <summary class="cursor-pointer font-medium text-ui-on-selection">Rincian{% if not tunggal %} · {{ (item.anggota or [])|length }} parameter{% endif %}</summary>
               <dl class="mt-2 grid gap-1 text-xs">
                 {% if tunggal %}
-                {% for nama, nilai in [('Jenis hasil', data.tipe|capitalize), ('Satuan', data.satuan), ('Nilai normal', data.rujukan)] if nilai %}
+                {% for nama, nilai in [('Jenis hasil', data.tipe|capitalize), ('Satuan', data.satuan), ('Nilai rujukan', data|teks_rujukan_lab)] if nilai %}
                 <div><dt class="inline text-ui-muted">{{ nama }}</dt> <dd class="inline">{{ nilai }}</dd></div>
                 {% endfor %}
                 {% if data.variasi_rujukan %}<div><dt class="inline text-ui-muted">Variasi rujukan</dt> <dd class="inline">{{ data.aturan_rujukan|length }} aturan</dd></div>{% endif %}
@@ -108,20 +127,28 @@
             {% else %}<span class="block text-ui-muted">Belum diatur</span>{% endif %}
           </td>
           <td class="p-3" role="cell">
-            {% if tunggal %}
-            <a href="?{{ dict(q=q, halaman=halaman, edit=item.kode)|urlencode }}#baris-editor-lab" class="aksi-lab rounded border border-ui-control-line" title="Edit parameter" aria-label="Edit {{ item.nama }}">{{ ikon_aksi_lab("edit") }}</a>
+            <div class="flex flex-wrap gap-1">
+            {% if not item.aktif %}
+              <span class="text-xs text-ui-muted">Nonaktif</span>
+            {% elif tunggal %}
+            <a href="?{{ dict(q=q, halaman=halaman, edit=item.kode)|urlencode }}#baris-editor-lab" class="{{ kelas_aksi_lab('edit') }}" title="Edit parameter" aria-label="Edit {{ item.nama }}">{{ ikon_aksi_lab("edit") }}</a>
             {% elif item.jenis == 'panel' %}
-            <a href="?{{ dict(q=q, halaman=halaman, edit_panel=item.id)|urlencode }}#baris-editor-lab" class="aksi-lab rounded border border-ui-control-line" title="Edit panel" aria-label="Edit {{ item.nama }}">{{ ikon_aksi_lab("edit") }}</a>
+            <a href="?{{ dict(q=q, halaman=halaman, edit_panel=item.id)|urlencode }}#baris-editor-lab" class="{{ kelas_aksi_lab('edit') }}" title="Edit panel" aria-label="Edit {{ item.nama }}">{{ ikon_aksi_lab("edit") }}</a>
             {% else %}
-            <a href="/fasilitas" class="text-ui-on-selection underline">Atur lokasi</a>
+            <a href="/fasilitas" class="{{ kelas_aksi_lab('edit') }}" title="Atur lokasi" aria-label="Atur lokasi">{{ ikon_aksi_lab('edit') }}</a>
             {% endif %}
+            {% if item.aktif and item.jenis in ('parameter', 'panel') %}
+            <a href="/fasilitas/parameter-laboratorium/{{ item.jenis }}/{{ item.id }}/hapus?{{ dict(q=q, halaman=halaman)|urlencode }}" class="{{ kelas_aksi_lab('hapus') }}"
+               title="Hapus atau nonaktifkan" aria-label="Hapus atau nonaktifkan {{ item.nama }}">{{ ikon_aksi_lab('hapus') }}</a>
+            {% endif %}
+            </div>
           </td>
         </tr>
         {% if not tunggal and (not panel_terpilih or item.jenis != 'panel' or item.id != panel_terpilih.id) %}
         {% for anggota in daftar_anggota[(item.jenis, item.id)] %}
           {% set info = anggota.info %}
           {% set kode = anggota.item.get('kode_master') %}
-          <tr data-komponen-panel="{{ item.kode }}" data-induk-panel="{{ item.jenis }}-{{ item.id }}" class="border-t border-ui-line bg-ui-support text-xs">
+          <tr data-komponen-panel="{{ item.kode }}" data-induk-panel="{{ item.jenis }}-{{ item.id }}" hidden class="border-t border-ui-line bg-ui-support text-xs">
             <th scope="row" class="py-2 pl-6 pr-3 font-normal">
               <span class="block font-medium">{{ info.nama or kode }}</span>
               <span class="text-ui-muted">{{ item.kode }} · Urutan {{ anggota.urutan }}{% if kode %} · {{ kode }}{% endif %}</span>
@@ -130,14 +157,14 @@
               <dl class="grid gap-1">
                 <div><dt class="inline text-ui-muted">Hasil</dt> <dd class="inline">{{ info.tipe|default('', true)|capitalize or 'Belum diisi' }}{% if info.satuan %} · {{ info.satuan }}{% endif %}</dd></div>
                 <div><dt class="inline text-ui-muted">Metode</dt> <dd class="inline">{{ info.metode or 'Belum diisi' }}</dd></div>
-                <div><dt class="inline text-ui-muted">Rujukan</dt> <dd class="inline">{{ info.rujukan or ('Bervariasi' if info.variasi_rujukan else 'Belum diisi') }}</dd></div>
+                <div><dt class="inline text-ui-muted">Rujukan</dt> <dd class="inline">{{ info|teks_rujukan_lab or ('Bervariasi' if info.variasi_rujukan else 'Belum diisi') }}</dd></div>
                 <div><dt class="inline text-ui-muted">LOINC</dt> <dd class="inline">{{ info.loinc or 'Belum diisi' }}</dd></div>
               </dl>
             </td>
             <td class="px-3 py-2">{% if per_parameter %}{% if anggota.item.tarif is defined %}Rp {{ '{:,}'.format(anggota.item.tarif)|replace(',', '.') }}{% else %}Belum diisi{% endif %}{% else %}Termasuk tarif panel{% endif %}</td>
             <td class="px-3 py-2">
-              {% if kode and info.nama %}
-              <a href="?{{ dict(q=q, halaman=halaman, edit=kode)|urlencode }}#baris-editor-lab" class="aksi-lab rounded border border-ui-control-line" title="Edit data parameter" aria-label="Edit data {{ info.nama }}">{{ ikon_aksi_lab("edit") }}</a>
+              {% if kode and info.nama and info.aktif|default(true) %}
+              <a href="?{{ dict(q=q, halaman=halaman, edit=kode)|urlencode }}#baris-editor-lab" class="{{ kelas_aksi_lab('edit') }}" title="Edit data parameter" aria-label="Edit data {{ info.nama }}">{{ ikon_aksi_lab("edit") }}</a>
               {% endif %}
             </td>
           </tr>
@@ -157,4 +184,5 @@
   </nav>
   {% endif %}
 </div>
+<script type="module" src="/static/js/rincian-panel-lab.js"></script>
 {% endblock %}

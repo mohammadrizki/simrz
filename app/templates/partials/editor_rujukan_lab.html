@@ -1,133 +1,83 @@
+{% from "partials/ikon_aksi_lab.html" import ikon_aksi_lab, kelas_aksi_lab %}
+{% macro batas_kuantitatif(awalan, data, form_id) %}
+<div class="grid gap-2 sm:grid-cols-2" data-batas-angka data-rujukan-lama="{{ data.get('rujukan', '') }}">
+  {% for kode, label in [('ll', 'LL · Batas bawah rujukan'), ('bawah', 'LCL · Batas kritis bawah'), ('ul', 'UL · Batas atas rujukan'), ('atas', 'UCL · Batas kritis atas')] %}
+  <label class="grid gap-1">{{ label }}
+    <input name="{{ awalan }}{{ kode }}" data-batas="{{ kode }}" form="{{ form_id }}" inputmode="decimal" maxlength="30"
+           value="{{ data.get(kode, '') }}" class="w-full rounded-lg border border-ui-control-line p-2">
+  </label>
+  {% endfor %}
+  <p class="text-sm sm:col-span-2">Nilai normal <output data-nilai-normal class="font-semibold">{{ data|teks_rujukan_lab or '—' }}</output></p>
+</div>
+{% endmacro %}
+
 {% macro baris_rujukan(aturan, form_id) %}
 <div data-aturan class="space-y-2 rounded-lg border border-ui-line bg-ui-content p-3">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <strong data-judul-aturan></strong>
-    <div class="flex flex-wrap gap-3 text-sm">
-      <button type="button" data-pindah-atas class="text-ui-on-selection underline">Naikkan</button>
-      <button type="button" data-pindah-bawah class="text-ui-on-selection underline">Turunkan</button>
-      <button type="button" data-hapus-aturan class="text-red-800 underline dark:text-red-300">Hapus</button>
+    <div data-aksi-kelompok class="flex flex-wrap gap-3">
+      <button type="button" data-pindah="-1" class="{{ kelas_aksi_lab('naik') }}" title="Naikkan kelompok" aria-label="Naikkan kelompok">{{ ikon_aksi_lab('naik') }}</button>
+      <button type="button" data-pindah="1" class="{{ kelas_aksi_lab('turun') }}" title="Turunkan kelompok" aria-label="Turunkan kelompok">{{ ikon_aksi_lab('turun') }}</button>
+      <button type="button" data-hapus-aturan class="{{ kelas_aksi_lab('hapus') }}" title="Hapus kelompok" aria-label="Hapus kelompok">{{ ikon_aksi_lab('hapus') }}</button>
     </div>
   </div>
   <div class="grid gap-2 sm:grid-cols-2">
-    <label class="grid gap-1">Jenis kelamin
+    <label data-pilih-kelamin class="grid gap-1">Jenis kelamin
       <select name="variasi_kelamin" form="{{ form_id }}" class="rounded-lg border border-ui-control-line p-2">
-        {% for value, label in [('*', 'Semua'), ('L', 'Laki-laki'), ('P', 'Perempuan')] %}
-        <option value="{{ value }}"{% if aturan.kelamin == value %} selected{% endif %}>{{ label }}</option>
+        {% for kode, label in [('*', 'Semua'), ('L', 'Laki-laki'), ('P', 'Perempuan')] %}
+        <option value="{{ kode }}"{% if aturan.kelamin == kode %} selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
     </label>
-    <label class="grid gap-1">Satuan usia
-      <select name="variasi_satuan" form="{{ form_id }}" class="rounded-lg border border-ui-control-line p-2">
-        <option value="">Semua usia</option>
-        {% for satuan in ('jam', 'hari', 'bulan', 'tahun') %}
-        <option value="{{ satuan }}"{% if aturan.satuan == satuan %} selected{% endif %}>{{ satuan|capitalize }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label class="grid gap-1" data-batas-usia>Mulai usia
-      <input name="variasi_minimum" form="{{ form_id }}" type="number" min="0" max="9999999" placeholder="0" value="{{ aturan.get('minimum', '') }}" class="rounded-lg border border-ui-control-line p-2">
-    </label>
-    <label class="grid gap-1" data-batas-usia>Sebelum usia
-      <input name="variasi_maksimum" form="{{ form_id }}" type="number" min="1" max="9999999" placeholder="Tanpa batas atas" value="{{ aturan.get('maksimum', '') }}" class="rounded-lg border border-ui-control-line p-2">
-    </label>
-    <label class="grid gap-1 sm:col-span-2">Nilai rujukan
-      <input name="variasi_nilai" form="{{ form_id }}" maxlength="120" value="{{ aturan.get('rujukan', '') }}" class="rounded-lg border border-ui-control-line p-2">
-    </label>
+    <div data-batas-usia class="grid gap-2 sm:col-span-2 sm:grid-cols-3">
+      <label class="grid gap-1">Satuan umur
+        <select name="variasi_satuan" form="{{ form_id }}" class="rounded-lg border border-ui-control-line p-2">
+          <option value="">Semua umur</option>
+          {% for satuan in ('jam', 'hari', 'bulan', 'tahun') %}
+          <option value="{{ satuan }}"{% if aturan.satuan == satuan %} selected{% endif %}>{{ satuan|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="grid gap-1">Batas bawah umur
+        <input name="variasi_minimum" form="{{ form_id }}" type="number" min="0" max="9999999" placeholder="Mulai 0" value="{{ aturan.get('minimum', '') }}" class="rounded-lg border border-ui-control-line p-2">
+      </label>
+      <label class="grid gap-1">Batas atas umur
+        <input name="variasi_maksimum" form="{{ form_id }}" type="number" min="1" max="9999999" placeholder="Tanpa batas atas" value="{{ aturan.get('maksimum', '') }}" class="rounded-lg border border-ui-control-line p-2">
+      </label>
+    </div>
   </div>
+  {{ batas_kuantitatif('variasi_', aturan, form_id) }}
+  <input type="hidden" name="variasi_nilai" form="{{ form_id }}" value="{{ aturan.get('rujukan', '') }}">
 </div>
 {% endmacro %}
 
 {% macro editor_rujukan_lab(data, form_id) %}
-<fieldset data-editor-rujukan class="space-y-2 rounded-lg border border-ui-line bg-ui-support p-3 sm:col-span-2">
-  <legend class="font-semibold">Variasi nilai rujukan</legend>
-  <label class="flex items-center gap-2">
-    <input name="variasi_rujukan" form="{{ form_id }}" type="checkbox" role="switch" value="true" aria-controls="aturan-rujukan-lab"{% if data.variasi_rujukan %} checked{% endif %}>
-    Gunakan rujukan berdasarkan usia atau jenis kelamin
-  </label>
-  <fieldset id="aturan-rujukan-lab" class="space-y-3" {% if not data.variasi_rujukan %}hidden disabled{% endif %}>
-    <legend class="sr-only">Aturan nilai rujukan</legend>
-    <input type="hidden" name="editor_variasi" form="{{ form_id }}" value="baris">
-    <p class="text-ui-muted">SIMRZ memakai aturan pertama yang cocok, dari atas ke bawah. Rujukan umum dipakai jika tidak ada aturan yang cocok.</p>
+{% set aturan = data.get('aturan_rujukan', []) if data.variasi_rujukan else [] %}
+{% set ada_kelamin = aturan|selectattr('kelamin', 'in', ('L', 'P'))|list|length > 0 %}
+{% set ada_umur = aturan|selectattr('satuan')|list|length > 0 %}
+<fieldset data-editor-rujukan class="space-y-2 rounded-lg border border-ui-line bg-ui-support p-3 sm:col-span-2"{% if data.tipe != 'kuantitatif' %} hidden disabled{% endif %}>
+  <legend class="font-semibold">Variasi batas kuantitatif</legend>
+  <div class="flex flex-wrap gap-4">
+    <label class="flex items-center gap-2">
+      <input data-variasi-kelamin form="{{ form_id }}" type="checkbox" role="switch"{% if ada_kelamin %} checked{% endif %}>
+      Variasi jenis kelamin
+    </label>
+    <label class="flex items-center gap-2">
+      <input data-variasi-umur form="{{ form_id }}" type="checkbox" role="switch"{% if ada_umur %} checked{% endif %}>
+      Variasi umur
+    </label>
+  </div>
+  <fieldset id="aturan-rujukan-lab" class="space-y-3"{% if not aturan %} hidden disabled{% endif %}>
+    <legend class="sr-only">Aturan batas kuantitatif</legend>
+    <input type="hidden" name="variasi_rujukan" form="{{ form_id }}" value="true">
+    <input type="hidden" name="mode_variasi" form="{{ form_id }}">
+    <p class="text-xs text-ui-muted">Batas bawah umur inklusif dan batas atas eksklusif. Jika ada beberapa aturan yang cocok, aturan pertama dipakai. Batas umum berlaku jika tidak ada aturan yang cocok.</p>
     <div data-daftar-aturan class="space-y-2">
-      {% for aturan in data.get('aturan_rujukan', []) %}{{ baris_rujukan(aturan, form_id) }}{% endfor %}
+      {% for item in aturan %}{{ baris_rujukan(item, form_id) }}{% endfor %}
     </div>
-    <button type="button" data-tambah-aturan class="rounded-lg border border-ui-control-line px-3 py-2 font-medium text-ui-on-selection">Tambah aturan</button>
+    <button type="button" data-tambah-aturan class="{{ kelas_aksi_lab('tambah') }}">{{ ikon_aksi_lab('tambah') }} Tambah kelompok umur</button>
     <template>{{ baris_rujukan({}, form_id) }}</template>
   </fieldset>
 </fieldset>
-<script type="module">
-const editor = document.querySelector('[data-editor-rujukan]');
-const toggle = editor.querySelector('[name="variasi_rujukan"]');
-const bagian = editor.querySelector('#aturan-rujukan-lab');
-const daftar = editor.querySelector('[data-daftar-aturan]');
-const tambah = editor.querySelector('[data-tambah-aturan]');
-const pola = editor.querySelector('template');
-const semuaBaris = () => [...daftar.children];
-
-function aturBaris(baris) {
-  const satuan = baris.querySelector('[name="variasi_satuan"]');
-  const kelamin = baris.querySelector('[name="variasi_kelamin"]');
-  const minimum = baris.querySelector('[name="variasi_minimum"]');
-  const maksimum = baris.querySelector('[name="variasi_maksimum"]');
-  const usiaTerbatas = Boolean(satuan.value);
-  for (const input of [minimum, maksimum]) {
-    input.closest('[data-batas-usia]').hidden = !usiaTerbatas;
-    if (!usiaTerbatas) input.value = '';
-  }
-  satuan.setCustomValidity(!usiaTerbatas && kelamin.value === '*' ? 'Pilih jenis kelamin atau batasi usia.' : '');
-  if (usiaTerbatas && !minimum.value && !maksimum.value) {
-    minimum.setCustomValidity('Isi mulai usia atau sebelum usia.');
-  } else {
-    minimum.setCustomValidity('');
-  }
-  maksimum.setCustomValidity(maksimum.value && Number(maksimum.value) <= Number(minimum.value)
-    ? 'Batas atas harus lebih besar dari mulai usia.' : '');
-  baris.querySelector('[name="variasi_nilai"]').required = true;
-}
-
-function perbaruiUrutan() {
-  const baris = semuaBaris();
-  for (const [i, item] of baris.entries()) {
-    item.querySelector('[data-judul-aturan]').textContent = `Prioritas ${i + 1}`;
-    item.querySelector('[data-pindah-atas]').disabled = i === 0;
-    item.querySelector('[data-pindah-bawah]').disabled = i === baris.length - 1;
-    item.querySelector('[data-hapus-aturan]').disabled = baris.length === 1;
-    aturBaris(item);
-  }
-  tambah.disabled = baris.length >= 30;
-}
-
-function tambahAturan() {
-  daftar.append(pola.content.cloneNode(true));
-  perbaruiUrutan();
-  return daftar.lastElementChild;
-}
-
-function tampilkanEditor() {
-  bagian.hidden = bagian.disabled = !toggle.checked;
-  if (toggle.checked && !daftar.children.length) tambahAturan();
-  perbaruiUrutan();
-}
-
-toggle.addEventListener('change', tampilkanEditor);
-tambah.addEventListener('click', () => tambahAturan().querySelector('select').focus());
-daftar.addEventListener('input', event => aturBaris(event.target.closest('[data-aturan]')));
-daftar.addEventListener('click', event => {
-  const tombol = event.target.closest('button');
-  if (!tombol) return;
-  const baris = tombol.closest('[data-aturan]');
-  if (tombol.matches('[data-hapus-aturan]')) {
-    const fokus = baris.nextElementSibling || baris.previousElementSibling;
-    baris.remove();
-    fokus?.querySelector('select').focus();
-  } else if (tombol.matches('[data-pindah-atas]')) {
-    baris.previousElementSibling.before(baris);
-  } else {
-    baris.nextElementSibling.after(baris);
-  }
-  perbaruiUrutan();
-  if (baris.isConnected) baris.querySelector('select').focus();
-});
-tampilkanEditor();
-</script>
+<script type="module" src="/static/js/editor-rujukan-lab.js"></script>
 {% endmacro %}

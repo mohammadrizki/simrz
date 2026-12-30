@@ -1,8 +1,16 @@
-for (const form of document.querySelectorAll('[data-form-urutan]')) {
-  const status = form.querySelector('[data-status-urutan]');
-  const simpan = form.querySelector('button');
-  const rows = () => [...document.querySelectorAll('[data-jenis-urut="' + form.dataset.formUrutan + '"]')];
-  const awal = rows().map(row => row.dataset.parameterUrut);
+const form = document.querySelector('[data-form-urutan]');
+const status = document.querySelector('[data-status-urutan]');
+const simpan = form.querySelector('button');
+const kelompok = ['parameter', 'panel'].map(jenis => {
+  const rows = () => [...document.querySelectorAll('[data-jenis-urut="' + jenis + '"]')];
+  const daftar = rows();
+  const awal = daftar.map(row => row.dataset.parameterUrut);
+  const nomor = daftar.map(row => row.dataset.nomorUrut);
+  return {jenis, rows, awal, nomor, berubah: () => rows().some((row, index) => row.dataset.parameterUrut !== awal[index])};
+}).filter(grup => grup.awal.length > 1);
+
+form.hidden = false;
+for (const {jenis, rows} of kelompok) {
   let geser;
 
   function pindah(row, tujuan) {
@@ -14,13 +22,12 @@ for (const form of document.querySelectorAll('[data-form-urutan]')) {
     const grup = [row, ...komponen(row)];
     if (daftar.indexOf(row) < daftar.indexOf(tujuan)) (komponen(tujuan).at(-1) || tujuan).after(...grup);
     else tujuan.before(...grup);
-    const posisi = rows().indexOf(row);
-    status.textContent = 'Posisi di halaman: ' + (posisi + 1) + ' dari ' + awal.length + '.';
-    simpan.disabled = rows().every((item, index) => item.dataset.parameterUrut === awal[index]);
+    const berubah = kelompok.some(grup => grup.berubah());
+    simpan.disabled = !berubah;
+    status.hidden = !berubah;
+    status.textContent = berubah ? 'Urutan diubah. Klik Simpan urutan untuk menerapkan.' : '';
   }
 
-  form.hidden = false;
-  const nomor = rows().map(row => row.dataset.nomorUrut);
   for (const row of rows()) {
     const pegangan = row.querySelector('[data-geser-parameter]');
     pegangan.hidden = false;
@@ -36,7 +43,7 @@ for (const form of document.querySelectorAll('[data-form-urutan]')) {
       const target = terkena?.dataset.indukPanel
         ? document.querySelector('[data-grup-panel="' + terkena.dataset.indukPanel + '"]')
         : terkena;
-      geser.tujuan = target?.dataset.jenisUrut === form.dataset.formUrutan && target !== geser.dari ? target : null;
+      geser.tujuan = target?.dataset.jenisUrut === jenis && target !== geser.dari ? target : null;
       geser.tujuan?.setAttribute('data-tujuan-geser', '');
     });
     function selesai(event) {
@@ -58,9 +65,13 @@ for (const form of document.querySelectorAll('[data-form-urutan]')) {
       pegangan.focus();
     });
   }
-  form.addEventListener('formdata', ({formData}) => {
-    for (const id of awal) formData.append('awal', id);
-    for (const nilai of nomor) formData.append('nomor', nilai);
-    for (const row of rows()) formData.append('baru', row.dataset.parameterUrut);
-  });
 }
+
+form.addEventListener('formdata', ({formData}) => {
+  for (const grup of kelompok.filter(item => item.berubah())) {
+    const akhiran = grup.jenis === 'panel' ? '_panel' : '';
+    for (const id of grup.awal) formData.append('awal' + akhiran, id);
+    for (const nilai of grup.nomor) formData.append('nomor' + akhiran, nilai);
+    for (const row of grup.rows()) formData.append('baru' + akhiran, row.dataset.parameterUrut);
+  }
+});

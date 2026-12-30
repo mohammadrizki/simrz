@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "partials/ikon_aksi_lab.html" import ikon_aksi_lab %}
+{% block title %}Konfirmasi Master Laboratorium · SIMRZ{% endblock %}
+{% block content %}
+<section class="max-w-xl space-y-3 rounded-xl border border-ui-line bg-ui-content p-4">
+  <h1 class="text-xl font-semibold">{{ 'Hapus' if aksi == 'hapus' else 'Nonaktifkan' if aksi == 'nonaktifkan' else 'Item masih dipakai' }} {{ jenis }}</h1>
+  <p class="font-medium">{{ nama }} · {{ item.kode }}</p>
+  <p class="text-sm text-ui-muted">{{ alasan }}</p>
+  <div class="flex flex-wrap gap-2">
+    {% if aksi %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ request.session.csrf }}">
+      <input type="hidden" name="aksi" value="{{ aksi }}">
+      <input type="hidden" name="halaman" value="{{ halaman }}">
+      <input type="hidden" name="q" value="{{ q }}">
+      <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-red-700 px-3 py-2 font-semibold text-red-800 dark:border-red-300 dark:text-red-300">{{ ikon_aksi_lab('hapus') }} {{ 'Hapus' if aksi == 'hapus' else 'Nonaktifkan' }}</button>
+    </form>
+    {% endif %}
+    <a href="/fasilitas/parameter-laboratorium?{{ dict(q=q, halaman=halaman)|urlencode }}" class="inline-flex items-center gap-2 rounded-lg border border-ui-control-line px-3 py-2">{{ ikon_aksi_lab('batal') }} {{ 'Batal' if aksi else 'Kembali' }}</a>
+  </div>
+</section>
+{% endblock %}

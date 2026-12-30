@@ -1951,7 +1951,14 @@ def test_label_spesimen_otomatis_hanya_setelah_diterima(env):
     assert admin.post(base, data=payload).status_code == 303
     assert admin.post(base, data=payload).status_code == 409
     assert "<svg" not in admin.get(label).text
-    assert admin.post(base, data={"csrf_token": token, "versi": 1, "aksi": "diterima"}).status_code == 303
+    assert f'data-identitas="{id_darah}"' in admin.get(base).text
+    penerimaan = {"csrf_token": token, "versi": 1, "aksi": "diterima"}
+    assert admin.post(base, data={**penerimaan, "barcode_dipindai": id_urine}).status_code == 422
+    assert "<svg" not in admin.get(label).text
+    assert admin.post(base, data={**penerimaan, "barcode_dipindai": id_darah}).status_code == 303
+    diterima = admin.get(base).text
+    assert "ID diverifikasi saat penerimaan" in diterima
+    assert 'data-pindai-spesimen' in diterima
     siap = admin.get(label).text
     assert siap.count("<svg") == 1 and f'aria-label="Barcode {id_darah}"' in siap
     assert f"<strong>{id_darah}</strong>" in siap and "· Darah kapiler</span>" in siap and id_urine in siap
@@ -2090,6 +2097,76 @@ def test_master_laboratorium_menyimpan_tiga_tipe_tarif(env):
     assert "SNOMED CT 119361006" in admin.get(sampel).text
 
 
+def test_master_lab_hapus_item_baru_dan_nonaktifkan_item_berriwayat(env):
+    from datetime import UTC, datetime
+
+    from app.models import PanelLaboratorium, ParameterLaboratorium
+    from app.services.laboratorium import panel_pesanan
+
+    admin, dokter = client(), client()
+    login(admin, "admin")
+    login(dokter, "dokter")
+    master = "/fasilitas/parameter-laboratorium"
+    token = csrf_of(admin, master)
+    for kode in ("LAB-HIST", "LAB-LEPAS", "LAB-ANGGOTA"):
+        assert admin.post(master, data={"csrf_token": token, "kode": kode, "nama": kode,
+            "tipe": "kuantitatif", "urutan": 10, "daftarkan_pemeriksaan": "true"}).status_code == 303
+    assert admin.post(f"{master}/panel", data={"csrf_token": token, "kode_panel": "LAB-PAKET-HIST",
+        "nama_panel": "Panel historis", "lokasi_id": env["lokasi"], "kode_parameter": ["LAB-ANGGOTA"],
+        "urutan_parameter": [""]}).status_code == 303
+    panel, = db_rows(env, select(PanelLaboratorium).where(PanelLaboratorium.kode == "LAB-PAKET-HIST"))
+    ids = {item.kode: item.id for item in db_rows(env, select(ParameterLaboratorium))}
+    historis = f"{master}/parameter/{ids['LAB-HIST']}/hapus"
+    lepas = f"{master}/parameter/{ids['LAB-LEPAS']}/hapus"
+    anggota = f"{master}/parameter/{ids['LAB-ANGGOTA']}/hapus"
+    url_panel = f"{master}/panel/{panel.id}/hapus"
+    assert dokter.get(lepas).status_code == 403
+    assert admin.post(lepas, data={"aksi": "hapus"}).status_code == 403
+    assert "masih dipakai panel aktif" in admin.get(anggota).text
+    assert admin.post(anggota, data={"aksi": "hapus", "csrf_token": token}).status_code == 409
+    assert admin.post(lepas, data={"aksi": "hapus", "csrf_token": token}).status_code == 303
+    assert not db_rows(env, select(ParameterLaboratorium).where(ParameterLaboratorium.kode == "LAB-LEPAS"))
+
+    async def seed():
+        async with env["Session"]() as db:
+            visit = Kunjungan(pasien_id=env["p1"], lokasi_id=env["lokasi"],
+                              unit_layanan_id=env["unit"], status="diperiksa")
+            peminta = await db.scalar(select(User).where(User.username == "dokter"))
+            db.add(visit)
+            await db.flush()
+            db.add_all([
+                PermintaanPenunjang(kunjungan_id=visit.id, peminta_id=peminta.id, jenis="laboratorium",
+                    kode_pemeriksaan="LAB-HIST", pemeriksaan="LAB-HIST", status="selesai", hasil="1",
+                    hasil_oleh_id=peminta.id, hasil_at=datetime.now(UTC), hasil_terstruktur=[{"kode_master": "LAB-HIST", "nilai": "1"}]),
+                PermintaanPenunjang(kunjungan_id=visit.id, peminta_id=peminta.id, jenis="laboratorium",
+                    kode_pemeriksaan="LAB-PAKET-HIST", pemeriksaan="Panel historis", status="diproses"),
+            ])
+            await db.commit()
+            return visit.id
+
+    visit_id = asyncio.run(seed())
+    assert "Nonaktifkan" in admin.get(historis).text
+    assert admin.post(historis, data={"aksi": "hapus", "csrf_token": token}).status_code == 409
+    for url in (historis, url_panel, anggota):
+        assert admin.post(url, data={"aksi": "nonaktifkan", "csrf_token": token}).status_code == 303
+    assert "Nonaktif" in admin.get(master).text
+    assert admin.post("/penunjang/katalog", data={"csrf_token": token, "jenis": "laboratorium",
+        "q": "LAB-", "kunjungan_id": visit_id}).json() == []
+    assert admin.post(f"/penunjang/kunjungan/{visit_id}", data={"csrf_token": token, "jenis": "laboratorium",
+        "pemeriksaan": "Panel historis", "kode_pemeriksaan": "LAB-PAKET-HIST"}).status_code == 422
+
+    async def cek_riwayat():
+        async with env["Session"]() as db:
+            lokasi = await db.get(Lokasi, env["lokasi"])
+            assert [item["nama"] for item in await panel_pesanan(db, lokasi, panel.kode)] == ["LAB-ANGGOTA"]
+            item = await db.get(ParameterLaboratorium, ids["LAB-HIST"])
+            assert not item.aktif
+            order = await db.scalar(select(PermintaanPenunjang).where(PermintaanPenunjang.kode_pemeriksaan == "LAB-HIST"))
+            assert order.hasil_terstruktur[0]["nilai"] == "1"
+
+    asyncio.run(cek_riwayat())
+
+
 def test_urutkan_parameter_master_mengubah_urutan_hasil_panel(env):
     from app.models import PanelLaboratorium, ParameterLaboratorium
     from app.services.laboratorium import parameter_panel_terurut
@@ -2116,13 +2193,16 @@ def test_urutkan_parameter_master_mengubah_urutan_hasil_panel(env):
     assert "Metode panel" not in editor_html
     assert editor_html.count("data-anggota-panel>") == 4
     assert 'aria-label="Hapus dari panel"' in editor_html and 'aria-label="Simpan panel dan komponennya"' in editor_html
-    assert admin.get(master).text.count('data-komponen-panel="ANT-PANEL"') == 3
+    html_panel = admin.get(master).text
+    assert html_panel.count('data-komponen-panel="ANT-PANEL"') == 3
+    assert f'data-induk-panel="panel-{panel.id}" hidden' in html_panel
+    assert '<details class="mt-2" data-rincian-komponen-panel>' in html_panel
     assert admin.post(f"{master}/panel", data={
         **panel_form, "kode_panel": "ANT-PANEL-2", "nama_panel": "Panel uji kedua", "tarif": 25000,
     }).status_code == 303
     panels = db_rows(env, select(PanelLaboratorium).order_by(PanelLaboratorium.kode))
     ids = [item.id for item in panels]
-    assert 'data-form-urutan="panel"' in admin.get(master, params={"q": "Panel uji"}).text
+    assert 'data-jenis-urut="panel"' in admin.get(master, params={"q": "Panel uji"}).text
     assert admin.post(f"{master}/urutan", data={
         "csrf_token": token, "jenis": "panel", "q": "Panel uji", "awal": ids, "baru": ids[::-1],
         "nomor": [item.pengaturan["urutan"] for item in panels],
@@ -2137,7 +2217,7 @@ def test_urutkan_parameter_master_mengubah_urutan_hasil_panel(env):
     awal = [item.id for item in items]
     payload = {"csrf_token": token, "awal": awal, "baru": awal[::-1], "nomor": [10, 10, 10]}
     assert "data-geser-parameter" in admin.get(master).text
-    assert 'data-form-urutan="parameter"' in admin.get(master, params={"q": "ANT"}).text
+    assert 'data-jenis-urut="parameter"' in admin.get(master, params={"q": "ANT"}).text
     assert dokter.post(f"{master}/urutan", data=payload).status_code == 403
     assert admin.post(f"{master}/urutan", data={**payload, "baru": [awal[0]] * 3}).status_code == 422
     assert admin.post(f"{master}/urutan", data=payload).status_code == 303
@@ -2157,6 +2237,29 @@ def test_urutkan_parameter_master_mengubah_urutan_hasil_panel(env):
     panel, = db_rows(env, select(PanelLaboratorium).where(PanelLaboratorium.kode == "ANT-PANEL"))
     assert panel.parameter == [{"kode_master": "ANTB", "urutan": 10}, {"kode_master": "ANTA", "urutan": 20}]
     assert admin.get(master).text.count('data-komponen-panel="ANT-PANEL"') == 2
+    assert admin.get(master).text.count('data-form-urutan') == 1
+    parameter_baru = db_rows(env, select(ParameterLaboratorium).where(
+        ParameterLaboratorium.kode.in_(("ANTA", "ANTB", "ANTC")),
+    ).order_by(ParameterLaboratorium.urutan))
+    panel_baru = db_rows(env, select(PanelLaboratorium).order_by(
+        PanelLaboratorium.pengaturan["urutan"].as_integer(),
+    ))
+    id_parameter = [item.id for item in parameter_baru]
+    id_panel = [item.id for item in panel_baru]
+    gabungan = {
+        "csrf_token": token, "awal": id_parameter, "baru": id_parameter[::-1],
+        "nomor": [item.urutan for item in parameter_baru],
+        "awal_panel": id_panel, "baru_panel": id_panel[::-1],
+        "nomor_panel": [item.pengaturan["urutan"] for item in panel_baru],
+    }
+    assert admin.post(f"{master}/urutan", data={**gabungan, "nomor_panel": [999, 1000]}).status_code == 409
+    assert admin.post(f"{master}/urutan", data=gabungan).status_code == 303
+    assert [item.id for item in db_rows(env, select(PanelLaboratorium).order_by(
+        PanelLaboratorium.pengaturan["urutan"].as_integer(),
+    ))] == id_panel[::-1]
+    assert [item.id for item in db_rows(env, select(ParameterLaboratorium).where(
+        ParameterLaboratorium.id.in_(id_parameter),
+    ).order_by(ParameterLaboratorium.urutan))] == id_parameter[::-1]
 
 
 def test_impor_katalog_spesimen_dan_autocomplete(env, monkeypatch, tmp_path):
@@ -2214,6 +2317,58 @@ def test_impor_katalog_spesimen_dan_autocomplete(env, monkeypatch, tmp_path):
         "tipe": "kualitatif", "sampel_snomed": "LP9000-1", "sampel_sistem": "http://loinc.org", "loinc": "1234-5",
     })
     assert response.status_code == 303
+
+
+def test_batas_rujukan_kuantitatif_berbeda_dari_batas_kritis():
+    from fastapi import HTTPException
+    from starlette.datastructures import FormData
+    from types import SimpleNamespace
+
+    from app.services.laboratorium import (
+        aturan_rujukan_form, definisi_parameter, hasil_parameter, panel_dengan_rujukan, teks_rujukan_lab,
+    )
+
+    panel = {**definisi_parameter("Parameter uji", bawah="2", atas="9", tipe="kuantitatif", ll="4", ul="7"),
+             "urutan": 10}
+    with pytest.raises(HTTPException):
+        definisi_parameter("Parameter uji", tipe="kualitatif", ll="4")
+    with pytest.raises(HTTPException):
+        definisi_parameter("Parameter uji", tipe="kuantitatif", ll="8", ul="7")
+    assert teks_rujukan_lab(panel) == "4–7"
+
+    def hasil(nilai, definisi=panel):
+        form = FormData({"parameter_hasil": "Parameter uji", "nilai_hasil": nilai,
+                         "satuan_hasil": "", "rujukan_hasil": "", "catatan_hasil": ""})
+        return hasil_parameter(form, [definisi])[0]
+
+    assert hasil("3")["di_luar_rujukan"] == "rendah" and not hasil("3")["kritis"]
+    assert hasil("8")["di_luar_rujukan"] == "tinggi" and not hasil("8")["kritis"]
+    assert "di_luar_rujukan" not in hasil("4") and "di_luar_rujukan" not in hasil("7")
+    assert hasil("1")["kritis"] and hasil("10")["kritis"]
+    assert hasil("3")["batas"] == {"ll": "4", "ul": "7", "bawah": "2", "atas": "9"}
+    variasi = aturan_rujukan_form(FormData({
+        "variasi_kelamin": "P", "variasi_satuan": "", "variasi_minimum": "", "variasi_maksimum": "",
+        "variasi_nilai": "", "variasi_ll": "3", "variasi_ul": "6",
+    }), "kuantitatif", "2", "9")
+    pasien = SimpleNamespace(tanggal_lahir=None, jenis_kelamin="P")
+    sesuai, = panel_dengan_rujukan([{**panel, "variasi_rujukan": True, "aturan_rujukan": variasi}],
+                                  pasien, date(2026, 12, 30))
+    assert hasil("3", sesuai)["rujukan"] == "3–6" and "di_luar_rujukan" not in hasil("3", sesuai)
+    assert hasil("1", sesuai)["kritis"]
+    aturan_umur = aturan_rujukan_form(FormData({
+        "variasi_kelamin": "*", "variasi_satuan": "tahun", "variasi_minimum": "0", "variasi_maksimum": "10",
+        "variasi_nilai": "", "variasi_ll": "3", "variasi_ul": "6",
+        "variasi_bawah": "1", "variasi_atas": "8",
+    }), "kuantitatif", mode="umur")
+    pasien.tanggal_lahir = date(2020, 1, 1)
+    sesuai, = panel_dengan_rujukan([{**panel, "variasi_rujukan": True, "aturan_rujukan": aturan_umur}],
+                                  pasien, date(2026, 12, 30))
+    assert not hasil("1,5", sesuai)["kritis"] and hasil("9", sesuai)["kritis"]
+    normal = {**definisi_parameter("Parameter uji", rujukan="Kuning", tipe="deskriptif", tampilan="ringkas"),
+              "rujukan_kategori": True, "urutan": 10}
+    assert "di_luar_rujukan" not in hasil("kuning", normal)
+    assert hasil("Keruh", normal)["di_luar_rujukan"] == "di luar nilai normal"
+    assert not hasil("Keruh", normal)["kritis"]
 
 
 def test_rujukan_laboratorium_memilih_usia_dan_jenis_kelamin():
@@ -2282,6 +2437,8 @@ def test_worklist_laboratorium_memisahkan_pesanan_dan_membatasi_cakupan(env, mon
     fragmen = "/rawat-jalan/tabel?tampilan=laboratorium"
     page = lab.get(f"{path}&lokasi_id=0&unit_id={unit}")
     assert page.status_code == 200
+    assert 'aria-controls="workspace-sidebar-content" aria-expanded="true"' in page.text
+    assert 'aria-controls="workspace-right-content" aria-expanded="false"' in page.text
     assert page.text.count('id="worklist-lab-') == 50
     assert "51 pesanan laboratorium aktif" in page.text and "BED-LAB" in page.text
     assert "Di luar unit" not in page.text and "Bukan worklist lab" not in page.text

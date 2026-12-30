@@ -4,9 +4,9 @@ from decimal import Decimal, InvalidOperation
 from itertools import groupby
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, case, func, or_, select
 
-from app.models import PanelLaboratorium, ParameterLaboratorium, SistemSampelLoinc, TerminologiSpesimen
+from app.models import KatalogPemeriksaan, Lokasi, PanelLaboratorium, ParameterLaboratorium, SistemSampelLoinc, TerminologiSpesimen
 
 # Pilihan terverifikasi dari SNOMED International, HL7, dan lampiran SATUSEHAT.
 SISTEM_SNOMED_CT = "http://snomed.info/sct"
@@ -93,7 +93,34 @@ def konfigurasi_panel(kode: str, teks: str):
     return {"kode": kode, "parameter": parameter}
 
 
-def definisi_parameter(nama, satuan="", rujukan="", bawah="", atas="", tipe="", tampilan="", metode=""):
+def batas_rujukan_lab(ll, ul, tipe, lcl="", ucl=""):
+    if not (ll or ul):
+        return {}
+    if tipe != "kuantitatif":
+        raise HTTPException(422, "LL dan UL hanya berlaku untuk hasil kuantitatif.")
+    bawah, atas, kritis_bawah, kritis_atas = map(angka_opsional, (ll, ul, lcl, ucl))
+    if (ll and bawah is None or ul and atas is None
+            or bawah is not None and atas is not None and bawah >= atas):
+        raise HTTPException(422, "Masukkan LL atau UL sebagai angka. Jika keduanya diisi, LL harus lebih kecil dari UL.")
+    if (bawah is not None and kritis_bawah is not None and kritis_bawah > bawah
+            or atas is not None and kritis_atas is not None and kritis_atas < atas):
+        raise HTTPException(422, "LCL harus di bawah atau sama dengan LL, dan UCL harus di atas atau sama dengan UL.")
+    return {"ll": ll, "ul": ul}
+
+
+def teks_rujukan_lab(item):
+    ll, ul = item.get("ll"), item.get("ul")
+    if ll and ul:
+        return f"{ll}–{ul}"
+    if ll:
+        return f"≥ {ll}"
+    if ul:
+        return f"≤ {ul}"
+    return item.get("rujukan", "")
+
+
+def definisi_parameter(nama, satuan="", rujukan="", bawah="", atas="", tipe="", tampilan="", metode="",
+                       *, ll="", ul=""):
     if not nama or any(len(isi) > 120 for isi in (nama, satuan, rujukan, bawah, atas, metode)):
         raise HTTPException(422, "Isi nama parameter dan batasi tiap isian hingga 120 karakter.")
     tipe = tipe.casefold() or ("kuantitatif" if bawah or atas else "")
@@ -109,12 +136,53 @@ def definisi_parameter(nama, satuan="", rujukan="", bawah="", atas="", tipe="", 
             or batas_bawah is not None and batas_atas is not None and batas_bawah >= batas_atas):
         raise HTTPException(422, f"Batas kritis parameter {nama} tidak valid.")
     return dict(nama=nama, satuan=satuan, rujukan=rujukan, bawah=bawah, atas=atas,
-                tipe=tipe, tampilan=tampilan, metode=metode)
+                tipe=tipe, tampilan=tampilan, metode=metode, **batas_rujukan_lab(ll, ul, tipe, bawah, atas))
+
+
+def kode_lab_aktif(lokasi_id):
+    katalog = KatalogPemeriksaan
+    if lokasi_id is None:
+        return katalog.aktif.is_(True)
+    panel = PanelLaboratorium
+    panel_terdaftar = select(panel.id).where(panel.kode == katalog.kode).exists()
+    panel_di_lokasi = select(panel.id).where(
+        panel.kode == katalog.kode, panel.lokasi_id == lokasi_id, panel.aktif.is_(True),
+    ).exists()
+    panel_lama_di_lokasi = select(Lokasi.id).where(
+        Lokasi.id == lokasi_id, Lokasi.panel_laboratorium["kode"].as_string() == katalog.kode,
+    ).exists()
+    parameter_nonaktif = select(ParameterLaboratorium.id).where(
+        ParameterLaboratorium.kode == katalog.kode, ParameterLaboratorium.aktif.is_(False),
+    ).exists()
+    return and_(katalog.aktif.is_(True), ~parameter_nonaktif,
+                or_(~panel_terdaftar, panel_di_lokasi, panel_lama_di_lokasi))
+
+
+async def validasi_anggota_panel_aktif(db, anggota):
+    kode = sorted({item["kode_master"] for item in anggota if item.get("kode_master")})
+    if not kode:
+        return
+    master = (await db.scalars(select(ParameterLaboratorium).where(
+        ParameterLaboratorium.kode.in_(kode),
+    ).order_by(ParameterLaboratorium.kode).with_for_update(read=True))).all()
+    if any(not item.aktif for item in master):
+        raise HTTPException(409, "Panel memuat parameter yang sudah dinonaktifkan.")
+
+
+def array_memuat_parameter(db, array, kode):
+    if db.get_bind().dialect.name == "postgresql":
+        dari = func.json_array_elements(case((func.json_typeof(array) == "array", array))).table_valued("value")
+        ekspresi = func.json_extract_path_text(dari.c.value, "kode_master")
+    else:
+        dari = func.json_each(array).table_valued("value")
+        ekspresi = func.json_extract(dari.c.value, "$.kode_master")
+    return select(1).select_from(dari).where(ekspresi == kode).exists()
 
 
 async def aturan_order_komponen_lab(db, lokasi_id):
     panel = PanelLaboratorium
     query = select(panel.parameter, panel.pengaturan).where(
+        panel.aktif.is_(True),
         panel.pengaturan["tipe_tagihan"].as_string().in_(("panel_tarif_tunggal", "panel_tarif_per_parameter")),
     )
     if lokasi_id is not None:
@@ -248,7 +316,7 @@ def hasil_parameter(form, panel):
         if tipe != "deskriptif" and len(nilai) > 150:
             raise HTTPException(422, f"Nilai parameter {nama} maksimal 150 karakter.")
         if konfigurasi_item:
-            satuan, rujukan = konfigurasi_item["satuan"], konfigurasi_item["rujukan"]
+            satuan, rujukan = konfigurasi_item["satuan"], teks_rujukan_lab(konfigurasi_item)
         kritis = angka is not None and (bawah is not None and angka < bawah or atas is not None and angka > atas)
         item = dict(nama=nama, nilai=nilai, satuan=satuan, rujukan=rujukan, catatan=catatan, kritis=kritis, tipe=tipe)
         if konfigurasi_item:
@@ -262,6 +330,18 @@ def hasil_parameter(form, panel):
             item["tampilan"] = konfigurasi_item.get("tampilan") or tampilan
         if angka is not None:
             item["nilai_numerik"] = str(angka)
+            batas = {key: konfigurasi_item[key] for key in ("ll", "ul", "bawah", "atas") if konfigurasi_item.get(key)}
+            if batas:
+                item["batas"] = batas
+            ll, ul = (angka_opsional(batas.get(key, "")) for key in ("ll", "ul"))
+            if ll is not None and angka < ll:
+                item["di_luar_rujukan"] = "rendah"
+            elif ul is not None and angka > ul:
+                item["di_luar_rujukan"] = "tinggi"
+        if konfigurasi_item.get("rujukan_kategori") and rujukan:
+            normal = lambda teks: " ".join(teks.casefold().split())
+            if normal(nilai) != normal(rujukan):
+                item["di_luar_rujukan"] = "di luar nilai normal"
         hasil.append(item)
     return hasil
 
@@ -308,11 +388,42 @@ def aturan_rujukan(teks):
     return validasi_aturan_rujukan(baris.split("|", 4) for baris in teks.splitlines() if baris.strip())
 
 
-def aturan_rujukan_form(form):
+def aturan_rujukan_form(form, tipe="", lcl="", ucl="", *, mode=""):
     kolom = [form.getlist(f"variasi_{nama}") for nama in ("kelamin", "satuan", "minimum", "maksimum", "nilai")]
-    if len({len(isi) for isi in kolom}) != 1:
+    batas = [form.getlist(f"variasi_{nama}") for nama in ("ll", "ul")]
+    kritis = [form.getlist(f"variasi_{nama}") for nama in ("bawah", "atas")] if mode else []
+    jumlah = len(kolom[0])
+    if len({len(isi) for isi in kolom}) != 1 or (
+        (mode or any(batas)) and any(len(isi) != jumlah for isi in (*batas, *kritis))
+    ):
         raise HTTPException(422, "Lengkapi data tiap aturan rujukan.")
-    return validasi_aturan_rujukan(zip(*kolom, strict=True))
+    if any(not isinstance(nilai, str) or len(nilai) > 30 for kelompok in (*batas, *kritis) for nilai in kelompok):
+        raise HTTPException(422, "Batas rujukan pada variasi tidak valid.")
+    if any(not isinstance(nilai, str) for nilai in kolom[-1]):
+        raise HTTPException(422, "Isi nilai rujukan sebagai teks.")
+    angka = []
+    for indeks, (ll, ul) in enumerate(zip(*batas, strict=True)):
+        if mode:
+            bawah, atas = (kelompok[indeks].strip() for kelompok in kritis)
+            definisi = definisi_parameter("Variasi rujukan", bawah=bawah, atas=atas, tipe=tipe, ll=ll.strip(), ul=ul.strip())
+            angka.append({k: definisi[k] for k in ("ll", "ul", "bawah", "atas") if k in definisi})
+        else:
+            angka.append(batas_rujukan_lab(ll.strip(), ul.strip(), tipe, lcl, ucl))
+    teks_asli = kolom[-1]
+    if angka:
+        kolom[-1] = [
+            nilai.strip() or teks_rujukan_lab(rentang) or ("Tanpa rujukan" if mode else "")
+            for nilai, rentang in zip(teks_asli, angka, strict=True)
+        ]
+    aturan = validasi_aturan_rujukan(zip(*kolom, strict=True))
+    for item, rentang, nilai in zip(aturan, angka, teks_asli):
+        item.update(rentang, rujukan=nilai.strip())
+    if mode == "kelamin" and (len(aturan) != 2 or {item["kelamin"] for item in aturan} != {"L", "P"}
+                             or any(item["satuan"] for item in aturan)):
+        raise HTTPException(422, "Isi masing-masing satu aturan untuk laki-laki dan perempuan.")
+    if mode == "umur" and any(not item["satuan"] or item["kelamin"] != "*" for item in aturan):
+        raise HTTPException(422, "Setiap kelompok umur harus memiliki satuan dan batas umur.")
+    return aturan
 
 
 def validasi_aturan_rujukan(baris_aturan):
@@ -376,6 +487,13 @@ def panel_dengan_rujukan(panel, pasien, tanggal_acuan, usia_jam=None):
                                or aturan["maksimum"] and nilai >= int(aturan["maksimum"])):
                     continue
                 item["rujukan"] = aturan["rujukan"]
+                for batas in ("ll", "ul"):
+                    item.pop(batas, None)
+                    if aturan.get(batas):
+                        item[batas] = aturan[batas]
+                for batas in ("bawah", "atas"):
+                    if aturan.get(batas):
+                        item[batas] = aturan[batas]
                 item["sumber_rujukan"] = {
                     "jenis": "variasi", "aturan": aturan, "usia": nilai, "tanggal_acuan": tanggal_acuan.isoformat(),
                 }

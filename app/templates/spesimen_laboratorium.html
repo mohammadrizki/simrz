@@ -1,7 +1,18 @@
 {% extends "base.html" %}
 {% from "partials/waktu.html" import waktu_kunjungan %}
 {% from "partials/pilihan_spesimen_snomed.html" import pilihan_spesimen_snomed %}
+{% macro pemindai_spesimen(identitas, penerimaan=false) %}
+<div class="space-y-1 rounded-lg border border-ui-line p-3 text-sm">
+  <label class="grid gap-1 font-medium" for="pindai-spesimen">Cocokkan ID spesimen</label>
+  <p class="text-ui-muted">Pindai barcode atau masukkan ID dari label wadah.</p>
+  <input id="pindai-spesimen" data-pindai-spesimen data-identitas="{{ identitas }}"
+    {% if penerimaan %}name="barcode_dipindai"{% endif %} maxlength="100" autocomplete="off" autocapitalize="off"
+    spellcheck="false" aria-describedby="status-pindai-spesimen" class="w-full rounded-lg border border-ui-control-line p-2 font-mono">
+  <p id="status-pindai-spesimen" role="status" class="text-sm"></p>
+</div>
+{% endmacro %}
 {% block title %}Pesanan Laboratorium · SIMRZ<script type="module" src="/static/js/jenis-id-spesimen.js"></script>
+<script type="module" src="/static/js/pindai-spesimen.js"></script>
 {% endblock %}
 {% block content %}
 <section class="max-w-3xl space-y-4 rounded-xl border border-ui-line bg-ui-content p-4">
@@ -41,10 +52,14 @@
       <strong>{{ 'Diminta ambil ulang' if item.aksi == 'ulang' else item.aksi|capitalize }}</strong>
       {% if item.identitas %} · <strong>{{ item.identitas }} · {{ item.jenis }}</strong>{% if item.coding %} · SNOMED CT {{ item.coding.code }}{% endif %}{% endif %}
       <span class="block text-ui-muted">{{ item.petugas }} · <time datetime="{{ item.waktu }}" data-waktu-kunjungan>{{ item.waktu }}</time></span>
+      {% if item.barcode_terverifikasi %}<span class="block text-ui-muted">ID diverifikasi saat penerimaan</span>{% endif %}
       {% if item.alasan %}<p>{{ item.alasan }}</p>{% endif %}
     </li>
     {% endfor %}
   </ul>
+  {% endif %}
+  {% if order.spesimen_status == 'diterima' and riwayat and riwayat[-1].identitas %}
+  {{ pemindai_spesimen(riwayat[-1].identitas) }}
   {% endif %}
   {% if order.status == 'menunggu' %}
     {% if order.spesimen_status == 'ditolak' %}
@@ -74,6 +89,9 @@
           <input name="jenis_spesimen" maxlength="80" class="rounded-lg border border-ui-control-line p-2">
         </label>
       </details>
+      {% endif %}
+      {% if order.spesimen_status == 'diambil' and riwayat and riwayat[-1].identitas %}
+      {{ pemindai_spesimen(riwayat[-1].identitas, true) }}
       {% endif %}
       <label class="grid gap-1">Alasan penolakan, bila ditolak
         <input name="alasan" maxlength="500" class="rounded-lg border border-ui-control-line p-2">

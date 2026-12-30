@@ -111,12 +111,12 @@
               {% if item %}
               <span data-label-seluler class="text-xs text-ui-muted">Satuan &amp; rujukan</span>
               <span class="block">{{ item.satuan or '—' }}</span>
-              <span class="block text-xs text-ui-muted">{{ item.rujukan or 'Rujukan belum diatur' }}</span>
+              <span class="block whitespace-pre-line text-xs text-ui-muted">{{ item|teks_rujukan_lab or 'Rujukan belum diatur' }}</span>
               <input type="hidden" name="satuan_hasil" value="{{ item.satuan }}">
               <input type="hidden" name="rujukan_hasil" value="{{ item.rujukan }}">
               {% else %}
               <input name="satuan_hasil" value="{{ nilai_isian('satuan_hasil', indeks) }}" maxlength="120" aria-label="Satuan {{ label }}" placeholder="Satuan" class="{{ kontrol }}">
-              <input name="rujukan_hasil" value="{{ nilai_isian('rujukan_hasil', indeks) }}" maxlength="120" aria-label="Rentang rujukan {{ label }}" placeholder="Rentang rujukan" class="{{ kontrol }}">
+              <input name="rujukan_hasil" value="{{ nilai_isian('rujukan_hasil', indeks) }}" maxlength="120" aria-label="Nilai rujukan {{ label }}" placeholder="Nilai rujukan" class="{{ kontrol }}">
               {% endif %}
             </td>
             <td role="cell" class="px-3 py-2">

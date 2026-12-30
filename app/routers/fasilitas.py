@@ -11,14 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_user, verify_csrf
 from app.database import get_db, settings
-from app.models import KatalogPemeriksaan, AksesUnitPetugas, Lokasi, Organisasi, PanelLaboratorium, ParameterLaboratorium, Penjamin, PenempatanDokter, Role, UnitLayanan, User
+from app.models import KatalogPemeriksaan, AksesUnitPetugas, Kunjungan, Lokasi, Organisasi, PanelLaboratorium, ParameterLaboratorium, Penjamin, PermintaanPenunjang, PenempatanDokter, Role, UnitLayanan, User
 from app.models.auth import PERAN_DOKTER
 from app.services.cakupan_petugas import PERAN_PETUGAS_UNIT
 from app.services.profil_fasilitas import (
     LAYANAN_BAWAAN, LAYANAN_OPSIONAL, PROFIL, Profil, layanan_efektif, pastikan_layanan_bisa_dinonaktifkan,
 )
 from app.services.workflow import log
-from app.services.laboratorium import TIPE_HASIL, aturan_rujukan, aturan_rujukan_form, definisi_parameter, konfigurasi_panel, parameter_panel_terurut, spesimen_terpilih
+from app.services.laboratorium import TIPE_HASIL, array_memuat_parameter, validasi_anggota_panel_aktif, aturan_rujukan, aturan_rujukan_form, definisi_parameter, konfigurasi_panel, parameter_panel_terurut, spesimen_terpilih
 from app.templating import templates
 
 ADMIN = require_user(Role.ADMIN)
@@ -160,6 +160,7 @@ async def master_parameter_laboratorium(
     halaman: Annotated[int, Query(ge=1, le=100000)] = 1,
     tambah: Literal["parameter", "panel"] | None = None,
     edit_panel: Annotated[int | None, Query(gt=0)] = None,
+    aksi_lab: Literal["hapus", "nonaktifkan"] | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     model = ParameterLaboratorium
@@ -169,13 +170,13 @@ async def master_parameter_laboratorium(
     data = union_all(
         select(literal("parameter").label("jenis"), model.id, model.kode, model.urutan, model.definisi,
                model.definisi["nama"].as_string().label("nama"), literal("").label("lokasi"),
-               literal(None, type_=JSON).label("anggota"), literal(None).label("tat_lokasi")),
+               literal(None, type_=JSON).label("anggota"), literal(None).label("tat_lokasi"), model.aktif.label("aktif")),
         select(literal("panel"), panel.id, panel.kode, func.coalesce(panel.pengaturan["urutan"].as_integer(), 0),
-               panel.pengaturan, katalog.nama, Lokasi.nama, panel.parameter, Lokasi.tat_laboratorium_menit)
+               panel.pengaturan, katalog.nama, Lokasi.nama, panel.parameter, Lokasi.tat_laboratorium_menit, panel.aktif)
         .join(Lokasi, Lokasi.id == panel.lokasi_id)
         .join(katalog, (katalog.jenis == "laboratorium") & (katalog.kode == panel.kode)),
         select(literal("panel_lama"), Lokasi.id, kode_lama, literal(0), literal(None, type_=JSON),
-               katalog.nama, Lokasi.nama, Lokasi.panel_laboratorium["parameter"], Lokasi.tat_laboratorium_menit)
+               katalog.nama, Lokasi.nama, Lokasi.panel_laboratorium["parameter"], Lokasi.tat_laboratorium_menit, literal(True))
         .join(katalog, (katalog.jenis == "laboratorium") & (katalog.kode == kode_lama)),
     ).subquery()
     query = select(data)
@@ -187,13 +188,15 @@ async def master_parameter_laboratorium(
                              .offset((halaman - 1) * 50).limit(51))).all()
     kode_anggota = {item["kode_master"] for row in rows[:50] for item in (row.anggota or [])
                     if "kode_master" in item}
-    definisi_anggota = {item.kode: {**item.definisi, "urutan": item.urutan} for item in await db.scalars(
+    definisi_anggota = {item.kode: {**item.definisi, "urutan": item.urutan, "aktif": item.aktif} for item in await db.scalars(
         select(model).where(model.kode.in_(kode_anggota))
     )} if kode_anggota else {}
     terpilih = await db.scalar(select(model).where(model.kode == edit)) if edit else None
     panel_terpilih = await db.get(panel, edit_panel) if edit_panel else None
     if (edit and terpilih is None) or (edit_panel and panel_terpilih is None):
         raise HTTPException(404, "Parameter atau panel laboratorium tidak ditemukan.")
+    if (terpilih and not terpilih.aktif) or (panel_terpilih and not panel_terpilih.aktif):
+        raise HTTPException(409, "Item nonaktif hanya dapat dilihat di master.")
     mode = "parameter" if terpilih else "panel" if panel_terpilih else tambah
     def anggota_berurutan(anggota):
         hasil = []
@@ -205,7 +208,7 @@ async def master_parameter_laboratorium(
     if panel_terpilih:
         kode_editor = {item["kode_master"] for item in panel_terpilih.parameter if item.get("kode_master")} - definisi_anggota.keys()
         if kode_editor:
-            definisi_anggota.update({item.kode: {**item.definisi, "urutan": item.urutan} for item in await db.scalars(
+            definisi_anggota.update({item.kode: {**item.definisi, "urutan": item.urutan, "aktif": item.aktif} for item in await db.scalars(
                 select(model).where(model.kode.in_(kode_editor))
             )})
     daftar_anggota = {(row.jenis, row.id): anggota_berurutan(row.anggota or []) for row in rows[:50]}
@@ -215,13 +218,13 @@ async def master_parameter_laboratorium(
     saran_pemeriksaan = []
     if mode == "panel":
         lokasi = (await db.scalars(select(Lokasi).order_by(Lokasi.nama, Lokasi.id))).all()
-        saran_parameter = (await db.scalars(select(model).order_by(model.urutan, model.kode).limit(100))).all()
+        saran_parameter = (await db.scalars(select(model).where(model.aktif.is_(True)).order_by(model.urutan, model.kode).limit(100))).all()
         saran_pemeriksaan = (await db.scalars(
-            select(katalog).where(katalog.jenis == "laboratorium").order_by(katalog.nama, katalog.kode).limit(100)
+            select(katalog).where(katalog.jenis == "laboratorium", katalog.aktif.is_(True)).order_by(katalog.nama, katalog.kode).limit(100)
         )).all()
     return templates.TemplateResponse(request=request, name="master_parameter_laboratorium.html", context={
         "active_menu": "master_laboratorium", "parameter": rows[:50], "berikutnya": len(rows) > 50,
-        "halaman": halaman, "q": q, "terpilih": terpilih, "tipe_hasil": TIPE_HASIL,
+        "halaman": halaman, "q": q, "aksi_lab": aksi_lab, "terpilih": terpilih, "tipe_hasil": TIPE_HASIL,
         "daftar_anggota": daftar_anggota, "anggota_editor": anggota_editor,
         "mode_tambah": mode, "panel_terpilih": panel_terpilih, "lokasi_panel": lokasi,
         "saran_parameter": saran_parameter, "saran_pemeriksaan": saran_pemeriksaan,
@@ -247,7 +250,7 @@ async def simpan_panel_laboratorium(
     if lokasi is None:
         raise HTTPException(404, "Lokasi tidak ditemukan.")
     kode = kode_panel.strip().upper()
-    tercatat = await db.get(KatalogPemeriksaan, ("laboratorium", kode))
+    tercatat = await db.get(KatalogPemeriksaan, ("laboratorium", kode), with_for_update=True)
     katalog_baru = None
     if tercatat is None:
         if id_panel or not re.fullmatch(r"[A-Z0-9_-]{1,40}", kode) or not nama_panel.strip():
@@ -279,6 +282,7 @@ async def simpan_panel_laboratorium(
             raise HTTPException(422, "Isi tarif rupiah untuk setiap parameter panel.")
         for parameter, nilai in zip(anggota, harga, strict=True):
             parameter["tarif"] = int(nilai)
+    await validasi_anggota_panel_aktif(db, anggota)
     await parameter_panel_terurut(db, anggota)
     sampel, sampel_coding = await spesimen_terpilih(db, sampel_snomed, sampel, sampel_sistem, loinc)
     pengaturan = dict(tipe_tagihan=tipe_tagihan, urutan=urutan_tampil,
@@ -286,6 +290,8 @@ async def simpan_panel_laboratorium(
     item = await db.get(PanelLaboratorium, id_panel, with_for_update=True) if id_panel else None
     if id_panel and (item is None or item.lokasi_id != lokasi_id or item.kode != kode):
         raise HTTPException(404, "Panel laboratorium tidak ditemukan.")
+    if item is not None and not item.aktif:
+        raise HTTPException(409, "Panel yang dinonaktifkan tidak dapat diubah.")
     if item is None:
         if (lokasi.panel_laboratorium or {}).get("kode") == kode:
             raise HTTPException(409, "Panel ini sudah tersimpan pada pengaturan lokasi.")
@@ -296,6 +302,8 @@ async def simpan_panel_laboratorium(
         if katalog_baru is not None:
             db.add(katalog_baru)
             await db.flush()
+        if tercatat is not None:
+            tercatat.aktif = True
         db.add(item)
         await db.flush()
     except IntegrityError:
@@ -311,12 +319,15 @@ async def simpan_panel_laboratorium(
 async def simpan_parameter_laboratorium(
     request: Request, kode: Annotated[str, Form(pattern=r"^[a-zA-Z0-9_-]{1,40}$")],
     nama: Annotated[str, Form(max_length=120)], urutan: Annotated[int, Form(ge=1, le=99999)],
-    tipe: Annotated[Literal["kuantitatif", "kualitatif", "deskriptif"], Form()],
+    tipe: Annotated[Literal["kuantitatif", "kualitatif", "deskriptif", "deskriptif_ringkas", "deskriptif_narasi"], Form()],
     satuan: Annotated[str, Form(max_length=120)] = "", rujukan: Annotated[str, Form(max_length=120)] = "",
+    ll: Annotated[str, Form(max_length=30)] = "", ul: Annotated[str, Form(max_length=30)] = "",
     metode: Annotated[str, Form(max_length=120)] = "", bawah: Annotated[str, Form(max_length=120)] = "",
     atas: Annotated[str, Form(max_length=120)] = "",
     tampilan: Annotated[Literal["", "ringkas", "narasi"], Form()] = "",
     variasi_rujukan: bool = Form(False),
+    editor_rujukan_bertipe: bool = Form(False),
+    mode_variasi: Annotated[Literal["", "kelamin", "umur", "gabungan"], Form()] = "",
     aturan_variasi: Annotated[str, Form(max_length=6000)] = "",
     pengerjaan: Annotated[PENGERJAAN_LAB, Form()] = "internal",
     loinc: LoincLab = "", tarif: TarifLab = None,
@@ -327,17 +338,41 @@ async def simpan_parameter_laboratorium(
     ubah: bool = Form(False), user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
 ):
     kode = kode.upper()
+    katalog = await db.get(KatalogPemeriksaan, ("laboratorium", kode), with_for_update=True)
     item = await db.scalar(select(ParameterLaboratorium).where(ParameterLaboratorium.kode == kode).with_for_update())
+    if item is not None and not item.aktif:
+        raise HTTPException(409, "Parameter yang dinonaktifkan tidak dapat diubah.")
     if ubah and item is None:
         raise HTTPException(404, "Parameter laboratorium tidak ditemukan.")
     if not ubah and item is not None:
         raise HTTPException(409, "Kode parameter sudah terdaftar.")
+    if tipe in ("deskriptif_ringkas", "deskriptif_narasi"):
+        tampilan = tipe.removeprefix("deskriptif_")
+        tipe = "deskriptif"
+    kategori = tipe == "kualitatif" or (tipe == "deskriptif" and tampilan == "ringkas")
+    if editor_rujukan_bertipe:
+        if tipe == "kuantitatif":
+            rujukan = item.definisi.get("rujukan", "") if item and item.definisi.get("tipe") == tipe and not (ll or ul) else ""
+        elif not kategori:
+            rujukan = ""
+        variasi_rujukan = tipe == "kuantitatif" and bool(mode_variasi)
+        if variasi_rujukan:
+            sebelumnya = item.definisi if item and item.definisi.get("tipe") == "kuantitatif" else {}
+            rujukan = sebelumnya.get("rujukan", "")
+            ll, ul, bawah, atas = (sebelumnya.get(kunci, "") for kunci in ("ll", "ul", "bawah", "atas"))
     definisi = definisi_parameter(nama.strip(), satuan.strip(), rujukan.strip(), bawah.strip(),
-                                  atas.strip(), tipe, tampilan, metode.strip())
-    aturan = item.definisi.get("aturan_rujukan", []) if item else []
+                                  atas.strip(), tipe, tampilan, metode.strip(), ll=ll.strip(), ul=ul.strip())
+    if editor_rujukan_bertipe and kategori:
+        definisi["rujukan_kategori"] = bool(rujukan.strip())
+    aturan = item.definisi.get("aturan_rujukan", []) if item and not editor_rujukan_bertipe else []
     if variasi_rujukan:
         form = await request.form()
-        aturan = aturan_rujukan_form(form) if "editor_variasi" in form else aturan_rujukan(aturan_variasi)
+        if mode_variasi:
+            aturan = aturan_rujukan_form(form, tipe, mode=mode_variasi)
+        elif "editor_variasi" in form:
+            aturan = aturan_rujukan_form(form, tipe, bawah.strip(), atas.strip())
+        else:
+            aturan = aturan_rujukan(aturan_variasi)
     sampel, sampel_coding = await spesimen_terpilih(db, sampel_snomed, sampel, sampel_sistem, loinc)
     definisi.update(variasi_rujukan=variasi_rujukan, aturan_rujukan=aturan,
                     pengerjaan=pengerjaan, loinc=loinc, tarif=tarif, sampel=sampel, sampel_coding=sampel_coding, tat_menit=tat_menit)
@@ -348,7 +383,6 @@ async def simpan_parameter_laboratorium(
         )
         if dipakai_panel or panel_lama:
             raise HTTPException(409, "Kode ini sudah digunakan untuk pemeriksaan panel.")
-        katalog = await db.get(KatalogPemeriksaan, ("laboratorium", kode))
         if katalog is None:
             db.add(KatalogPemeriksaan(jenis="laboratorium", kode=kode, nama=definisi["nama"]))
         elif katalog.identitas_komponen_lab or (item and item.definisi.get("pemeriksaan_tunggal")):
@@ -356,6 +390,8 @@ async def simpan_parameter_laboratorium(
             katalog.identitas_komponen_lab = False
         elif katalog.nama != definisi["nama"]:
             raise HTTPException(409, "Nama tidak sesuai dengan kode pemeriksaan yang sudah terdaftar.")
+        if katalog is not None:
+            katalog.aktif = True
         definisi["pemeriksaan_tunggal"] = True
     if item is None:
         item = ParameterLaboratorium(kode=kode, definisi=definisi, urutan=urutan)
@@ -373,19 +409,121 @@ async def simpan_parameter_laboratorium(
     return RedirectResponse("/fasilitas/parameter-laboratorium", status_code=303)
 
 
+async def dampak_penghapusan_lab(db, jenis, item):
+    order = PermintaanPenunjang
+    riwayat = select(order.id).where(order.jenis == "laboratorium")
+    if jenis == "panel":
+        riwayat = riwayat.join(Kunjungan).where(Kunjungan.lokasi_id == item.lokasi_id, order.kode_pemeriksaan == item.kode)
+        return ("nonaktifkan", "Panel ini memiliki pesanan. Konfigurasi tetap tersedia untuk pesanan tersebut."
+                ) if await db.scalar(riwayat.limit(1)) is not None else ("hapus", "Panel ini belum memiliki pesanan.")
+
+    panel = PanelLaboratorium
+    referensi = select(panel.aktif).where(array_memuat_parameter(db, panel.parameter, item.kode))
+    masih_dipakai = await db.scalar(referensi.where(panel.aktif.is_(True)).limit(1))
+    lama = await db.scalar(select(Lokasi.id).where(
+        array_memuat_parameter(db, Lokasi.panel_laboratorium["parameter"], item.kode),
+    ).limit(1))
+    if masih_dipakai or lama is not None:
+        return None, "Parameter masih dipakai panel aktif. Keluarkan parameter dari panel atau nonaktifkan panel tersebut terlebih dahulu."
+    riwayat = riwayat.where(or_(order.kode_pemeriksaan == item.kode,
+                               array_memuat_parameter(db, order.hasil_terstruktur, item.kode)))
+    if await db.scalar(riwayat.limit(1)) is not None or await db.scalar(referensi.limit(1)) is not None:
+        return "nonaktifkan", "Parameter ini dipakai pada pesanan, hasil, atau panel nonaktif. Riwayatnya tetap tersedia."
+    return "hapus", "Parameter ini belum dipakai pada pesanan, hasil, atau panel."
+
+
+@router.get("/parameter-laboratorium/{jenis}/{item_id}/hapus", response_class=HTMLResponse)
+async def konfirmasi_hapus_master_lab(
+    request: Request, jenis: Literal["panel", "parameter"], item_id: int,
+    halaman: Annotated[int, Query(ge=1)] = 1, q: Annotated[str, Query(max_length=100)] = "",
+    db: AsyncSession = Depends(get_db),
+):
+    model = PanelLaboratorium if jenis == "panel" else ParameterLaboratorium
+    item = await db.get(model, item_id)
+    if item is None or not item.aktif:
+        raise HTTPException(404, "Item master aktif tidak ditemukan.")
+    aksi, alasan = await dampak_penghapusan_lab(db, jenis, item)
+    katalog = await db.get(KatalogPemeriksaan, ("laboratorium", item.kode)) if jenis == "panel" else None
+    nama = katalog.nama if katalog else item.definisi["nama"]
+    return templates.TemplateResponse(
+        request=request, name="hapus_master_laboratorium.html",
+        context={"active_menu": "master_laboratorium", "nama": nama, "jenis": jenis, "item": item,
+                 "aksi": aksi, "alasan": alasan, "halaman": halaman, "q": q},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/parameter-laboratorium/{jenis}/{item_id}/hapus", dependencies=[Depends(verify_csrf)])
+async def hapus_master_lab(
+    request: Request, jenis: Literal["panel", "parameter"], item_id: int,
+    aksi: Annotated[Literal["hapus", "nonaktifkan"], Form()],
+    halaman: Annotated[int, Form(ge=1)] = 1, q: Annotated[str, Form(max_length=100)] = "",
+    user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
+):
+    model = PanelLaboratorium if jenis == "panel" else ParameterLaboratorium
+    kode = await db.scalar(select(model.kode).where(model.id == item_id))
+    if kode is None:
+        raise HTTPException(404, "Item master aktif tidak ditemukan.")
+    katalog = await db.get(KatalogPemeriksaan, ("laboratorium", kode), with_for_update=True)
+    item = await db.get(model, item_id, with_for_update=True)
+    if item is None or not item.aktif:
+        raise HTTPException(409, "Item sudah dihapus atau dinonaktifkan.")
+    tindakan, alasan = await dampak_penghapusan_lab(db, jenis, item)
+    if tindakan != aksi:
+        raise HTTPException(409, alasan + " Periksa kembali konfirmasi.")
+    if jenis == "panel":
+        panel_lain = await db.scalar(select(PanelLaboratorium.id).where(
+            PanelLaboratorium.kode == kode, PanelLaboratorium.id != item_id, PanelLaboratorium.aktif.is_(True),
+        ).limit(1))
+        panel_lama = await db.scalar(select(Lokasi.id).where(Lokasi.panel_laboratorium["kode"].as_string() == kode).limit(1))
+        if katalog and panel_lain is None and panel_lama is None:
+            katalog.aktif = False
+    elif katalog and (item.definisi.get("pemeriksaan_tunggal") or katalog.identitas_komponen_lab or aksi == "nonaktifkan"):
+        katalog.aktif = False
+    if aksi == "hapus":
+        await db.delete(item)
+    else:
+        item.aktif = False
+    await log(db, user, f"{aksi}_{jenis}", model.__tablename__, item_id,
+              ip=request.client.host if request.client else None)
+    await db.commit()
+    query = urlencode({"halaman": halaman, "q": q, "aksi_lab": aksi})
+    return RedirectResponse(f"/fasilitas/parameter-laboratorium?{query}", status_code=303)
+
+
 @router.post("/parameter-laboratorium/urutan", dependencies=[Depends(verify_csrf)])
 async def simpan_urutan_parameter_laboratorium(
     request: Request,
-    awal: Annotated[list[int], Form(min_length=2, max_length=50)],
-    baru: Annotated[list[int], Form(min_length=2, max_length=50)],
-    nomor: Annotated[list[int], Form(min_length=2, max_length=50)],
+    awal: Annotated[list[int] | None, Form(min_length=2, max_length=50)] = None,
+    baru: Annotated[list[int] | None, Form(min_length=2, max_length=50)] = None,
+    nomor: Annotated[list[int] | None, Form(min_length=2, max_length=50)] = None,
+    awal_panel: Annotated[list[int] | None, Form(min_length=2, max_length=50)] = None,
+    baru_panel: Annotated[list[int] | None, Form(min_length=2, max_length=50)] = None,
+    nomor_panel: Annotated[list[int] | None, Form(min_length=2, max_length=50)] = None,
     halaman: Annotated[int, Form(ge=1)] = 1,
     q: Annotated[str, Form(max_length=100)] = "",
     jenis: Annotated[Literal["parameter", "panel"], Form()] = "parameter",
     user: User = Depends(ADMIN), db: AsyncSession = Depends(get_db),
 ):
-    if len(awal) != len(baru) or len(awal) != len(set(awal)) or set(awal) != set(baru):
-        raise HTTPException(422, "Susunan parameter tidak valid.")
+    if not (awal or baru or nomor or awal_panel or baru_panel or nomor_panel):
+        raise HTTPException(422, "Belum ada perubahan urutan.")
+    if jenis == "panel" and (awal_panel or baru_panel or nomor_panel):
+        raise HTTPException(422, "Susunan panel dikirim dua kali.")
+    for kelompok, lama, pengganti, slot in (
+        (jenis, awal, baru, nomor), ("panel", awal_panel, baru_panel, nomor_panel),
+    ):
+        if lama is None and pengganti is None and slot is None:
+            continue
+        if (not lama or not pengganti or not slot or len(lama) != len(slot)
+                or len(lama) != len(pengganti) or len(lama) != len(set(lama)) or set(lama) != set(pengganti)):
+            raise HTTPException(422, f"Susunan {kelompok} tidak valid.")
+        await terapkan_urutan_lab(db, user, request, kelompok, lama, pengganti, slot)
+    await db.commit()
+    query = urlencode({"halaman": halaman, "q": q})
+    return RedirectResponse(f"/fasilitas/parameter-laboratorium?{query}", status_code=303)
+
+
+async def terapkan_urutan_lab(db, user, request, jenis, awal, baru, nomor):
     model = PanelLaboratorium if jenis == "panel" else ParameterLaboratorium
     kolom_urutan = (func.coalesce(PanelLaboratorium.pengaturan["urutan"].as_integer(), 0)
                     if jenis == "panel" else ParameterLaboratorium.urutan)
@@ -394,7 +532,7 @@ async def simpan_urutan_parameter_laboratorium(
         perintah = ("LOCK TABLE panel_laboratorium IN EXCLUSIVE MODE" if jenis == "panel"
                     else "LOCK TABLE parameter_laboratorium IN EXCLUSIVE MODE")
         await db.execute(text(perintah))
-    hasil = await db.execute(select(model, kolom_urutan).order_by(kolom_urutan, model.kode, model.id).limit(100000))
+    hasil = await db.execute(select(model, kolom_urutan).where(model.aktif.is_(True)).order_by(kolom_urutan, model.kode, model.id).limit(100000))
     items = hasil.all()
     if len(items) > 99999:
         raise HTTPException(409, "Urutan melebihi kapasitas katalog parameter.")
@@ -420,9 +558,6 @@ async def simpan_urutan_parameter_laboratorium(
                 item.urutan = urutan
     await log(db, user, f"urutkan_{jenis}", model.__tablename__, awal[0],
               ip=request.client.host if request.client else None)
-    await db.commit()
-    query = urlencode({"halaman": halaman, "q": q})
-    return RedirectResponse(f"/fasilitas/parameter-laboratorium?{query}", status_code=303)
 
 
 @router.post("/parameter-laboratorium/{kode}/urutan", dependencies=[Depends(verify_csrf)])
@@ -433,6 +568,8 @@ async def urutkan_parameter_laboratorium(
     item = await db.scalar(select(ParameterLaboratorium).where(ParameterLaboratorium.kode == kode).with_for_update())
     if item is None:
         raise HTTPException(404, "Parameter laboratorium tidak ditemukan.")
+    if not item.aktif:
+        raise HTTPException(409, "Parameter nonaktif tidak dapat diurutkan.")
     item.urutan = urutan
     await log(db, user, "urutkan_parameter", "parameter_laboratorium",
               item.id, ip=request.client.host if request.client else None)
@@ -456,6 +593,7 @@ async def atur_laboratorium(
     if panel and await db.get(KatalogPemeriksaan, ("laboratorium", kode)) is None:
         raise HTTPException(422, "Kode panel tidak ditemukan di katalog laboratorium.")
     if panel:
+        await validasi_anggota_panel_aktif(db, panel["parameter"])
         await parameter_panel_terurut(db, panel["parameter"])
         if await db.scalar(select(PanelLaboratorium.id).where(
             PanelLaboratorium.lokasi_id == lokasi_id, PanelLaboratorium.kode == kode,
