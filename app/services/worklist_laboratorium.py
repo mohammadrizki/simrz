@@ -1,8 +1,10 @@
+import re
 from datetime import UTC, datetime
 from math import ceil
 from typing import Literal
+from uuid import UUID
 
-from sqlalchemy import DateTime, case, extract, func, literal, or_, select
+from sqlalchemy import DateTime, and_, case, extract, func, literal, or_, select
 
 from app.models import AdmisiRawatInap, Kunjungan, Lokasi, Organisasi, Pasien, PermintaanPenunjang, TempatTidur, UnitLayanan
 from app.services import cakupan_petugas as cakupan
@@ -31,15 +33,37 @@ def kueri_unit(user):
     )
 
 
-async def data_worklist(db, user, lokasi_id, unit_id, halaman, *, tat=None, tahap_lab: TahapLab | None = None):
+def kondisi_pencarian_lab(teks, identitas):
+    if re.fullmatch(r"(?i)SP-[0-9]+-[0-9]+", teks):
+        return identitas == teks.upper()
+    nomor = teks.casefold().removeprefix("permintaan ").lstrip("#").strip()
+    cocok = [
+        identitas == teks,
+        Pasien.no_rm.istartswith(teks, autoescape=True),
+        and_(*(Pasien.nama_lengkap.icontains(kata, autoescape=True) for kata in teks.split())),
+    ]
+    if re.fullmatch(r"[0-9]{1,10}", nomor) and 0 < int(nomor) <= 2147483647:
+        cocok.append(PermintaanPenunjang.id == int(nomor))
+    try:
+        kiriman = UUID(nomor)
+    except ValueError:
+        pass
+    else:
+        cocok.append(PermintaanPenunjang.id_permintaan == kiriman)
+    return or_(*cocok)
+
+
+async def data_worklist(db, user, lokasi_id, unit_id, halaman, *, tat=None, tahap_lab: TahapLab | None = None, id_spesimen="", cari_lab=""):
     unit = kueri_unit(user).subquery()
     pesanan = PermintaanPenunjang
     sekarang = literal(datetime.now(UTC), type_=DateTime(timezone=True))
     akhir = func.coalesce(pesanan.hasil_at, sekarang)
     if db.get_bind().dialect.name == "sqlite":
         detik = (func.julianday(akhir) - func.julianday(pesanan.spesimen_diterima_at)) * 86400
+        identitas = func.json_extract(pesanan.riwayat_spesimen, "$[#-1].identitas")
     else:
         detik = extract("epoch", akhir - pesanan.spesimen_diterima_at)
+        identitas = pesanan.riwayat_spesimen[-1]["identitas"].as_string()
     lewat = detik > pesanan.tat_target_menit * 60
     tahap = case(
         (pesanan.kritis_terbuka.is_(True), "tindak_lanjut_kritis"),
@@ -54,7 +78,7 @@ async def data_worklist(db, user, lokasi_id, unit_id, halaman, *, tat=None, taha
                Kunjungan.id.label("kunjungan_id"), Kunjungan.no_kunjungan, Kunjungan.pasien_id,
                Pasien.nama_lengkap, Pasien.no_rm, unit.c.nama.label("unit"), unit.c.lokasi,
                TempatTidur.kode.label("tempat_tidur"), pesanan.spesimen_status,
-               pesanan.kritis_terbuka, pesanan.tat_target_menit,
+               pesanan.kritis_terbuka, pesanan.tat_target_menit, identitas.label("id_spesimen"),
                detik.label("tat_detik"), lewat.label("tat_lewat"), tahap.label("tahap_lab"))
         .join(Kunjungan, Kunjungan.id == pesanan.kunjungan_id)
         .join(Pasien, Pasien.id == Kunjungan.pasien_id)
@@ -68,6 +92,10 @@ async def data_worklist(db, user, lokasi_id, unit_id, halaman, *, tat=None, taha
         kueri = kueri.where(unit.c.lokasi_id == lokasi_id)
     if unit_id is not None:
         kueri = kueri.where(unit.c.id == unit_id)
+    if cari_lab:
+        kueri = kueri.where(kondisi_pencarian_lab(cari_lab, identitas))
+    elif id_spesimen:
+        kueri = kueri.where(identitas == id_spesimen)
     if tahap_lab is not None:
         kueri = kueri.where(tahap == tahap_lab)
     if tat == "lewat":

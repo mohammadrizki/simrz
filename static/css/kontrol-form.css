@@ -1,0 +1,38 @@
+:root {
+  --simrz-control-height: 2.5rem;
+}
+
+select:not([multiple]):is(:not([size]), [size="1"]),
+input:is([type="search"], [role="combobox"], [name="q"]),
+.simrz-control-height {
+  box-sizing: border-box;
+  block-size: var(--simrz-control-height);
+  min-block-size: var(--simrz-control-height);
+}
+
+/* The arrow treatment keeps the native select interaction and keyboard support. */
+select:not([multiple]):is(:not([size]), [size="1"]) {
+  --panah-dropdown: var(--ui-on-selection, #334155);
+  --latar-panah-dropdown: color-mix(in srgb, var(--ui-selection, #dbeafe) 75%, transparent);
+  appearance: none;
+  padding-inline-end: 2.125rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--panah-dropdown) 50%),
+    linear-gradient(135deg, var(--panah-dropdown) 50%, transparent 50%),
+    radial-gradient(circle, var(--latar-panah-dropdown) 70%, transparent 72%);
+  background-position: right 1rem center, right .6875rem center, right .25rem center;
+  background-size: .3125rem .3125rem, .3125rem .3125rem, 1.5rem 1.5rem;
+  background-repeat: no-repeat;
+}
+
+select:not([multiple]):is(:not([size]), [size="1"]):dir(rtl) {
+  background-position: left .6875rem center, left 1rem center, left .25rem center;
+}
+
+@media (forced-colors: active) {
+  select:not([multiple]):is(:not([size]), [size="1"]) {
+    appearance: auto;
+    padding-inline-end: revert;
+    background-image: none;
+  }
+}

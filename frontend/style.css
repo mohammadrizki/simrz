@@ -1,4 +1,5 @@
 @import "./preline-themes.css";
+@import "../static/css/kontrol-form.css";
 
 @tailwind base;
 @tailwind components;
@@ -331,7 +332,6 @@
 }
 .workspace-search input {
   width: 100%;
-  min-height: 2.375rem;
   border: 1px solid var(--ui-line);
   border-radius: .5rem;
   padding: .375rem .75rem;

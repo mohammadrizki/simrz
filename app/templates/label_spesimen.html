@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Label Spesimen · SIMRZ</title>
+  <link rel="stylesheet" href="/static/css/kontrol-form.css">
   <style>
     body { font: 14px system-ui, sans-serif; margin: 1rem; color: #000; background: #fff; }
     .kontrol { margin-bottom: 1rem; }
@@ -43,8 +44,8 @@
         <option value="{{ kode }}"{% if kode == ukuran %} selected{% endif %}>{{ lebar }} × {{ tinggi }} mm · {{ nama }}</option>
         {% endfor %}
       </select>
-      <button type="submit">Terapkan</button>
-      {% if labels %}<button type="button" onclick="window.print()">Cetak stiker</button>{% endif %}
+      <button type="submit" class="simrz-control-height">Terapkan</button>
+      {% if labels %}<button type="button" class="simrz-control-height" onclick="window.print()">Cetak stiker</button>{% endif %}
     </form>
     <p>Pilih ukuran media yang sama pada printer, skala 100%, serta matikan header dan footer browser.</p>
     {% if semua %}<p>Satu ukuran berlaku per sesi cetak. Untuk wadah campuran, buka stiker per pesanan guna mencetak pada ukuran berbeda.</p>{% endif %}

@@ -10,6 +10,7 @@
   {% if lokasi %}
   <form method="get" action="/rawat-jalan" class="flex flex-wrap items-end gap-3 rounded-xl border border-ui-line bg-ui-support p-3 text-sm">
     <input type="hidden" name="tampilan" value="laboratorium">
+    {% if cari_lab %}<input type="hidden" name="cari_lab" value="{{ cari_lab }}">{% elif id_spesimen %}<input type="hidden" name="id_spesimen" value="{{ id_spesimen }}">{% endif %}
     {% if tat %}<input type="hidden" name="tat" value="{{ tat }}">{% endif %}
     {% if tahap_lab %}<input type="hidden" name="tahap_lab" value="{{ tahap_lab }}">{% endif %}
     <label class="grid min-w-0 gap-1">Lokasi
@@ -18,11 +19,17 @@
         {% for id, nama in lokasi.items() %}<option value="{{ id }}"{% if id == lokasi_id %} selected{% endif %}>{{ nama }}</option>{% endfor %}
       </select>
     </label>
-    <button class="rounded-lg border border-ui-control-line px-3 py-2 font-medium hover:bg-ui-toolbar">Pilih lokasi</button>
+    <button class="simrz-control-height rounded-lg border border-ui-control-line px-3 py-2 font-medium hover:bg-ui-toolbar">Pilih lokasi</button>
   </form>
   <form method="get" action="/rawat-jalan" class="flex flex-wrap items-end gap-3 text-sm">
     <input type="hidden" name="tampilan" value="laboratorium">
     {% if lokasi_id %}<input type="hidden" name="lokasi_id" value="{{ lokasi_id }}">{% endif %}
+    <label class="grid min-w-0 flex-1 gap-1">Cari pesanan
+      <input type="search" name="cari_lab" value="{{ cari_lab or id_spesimen }}" maxlength="150" autocomplete="off"
+             aria-label="Cari ID spesimen, nomor RM, nomor permintaan, atau nama pasien"
+             autocapitalize="off" spellcheck="false" placeholder="ID spesimen / No. RM / No. permintaan / Nama pasien"
+             class="w-full min-w-0 rounded-lg border border-ui-control-line p-2 sm:min-w-72">
+    </label>
     <label class="grid min-w-0 gap-1">Unit atau bangsal
       <select name="unit_id" class="max-w-full rounded-lg border border-ui-control-line p-2">
         <option value="">Semua unit dan bangsal</option>
@@ -36,8 +43,8 @@
       </select>
     </label>
     <label class="flex items-center gap-2"><input type="checkbox" name="tat" value="lewat"{% if tat %} checked{% endif %}> Lewat target TAT</label>
-    <button class="rounded-lg border border-ui-control-line px-3 py-2 font-medium hover:bg-ui-toolbar">Terapkan filter</button>
-    {% if lokasi_id or unit_id or tat or tahap_lab %}<a href="/rawat-jalan?tampilan=laboratorium" class="text-ui-on-selection underline">Reset filter</a>{% endif %}
+    <button class="simrz-control-height rounded-lg border border-ui-control-line px-3 py-2 font-medium hover:bg-ui-toolbar">Terapkan filter</button>
+    {% if lokasi_id or unit_id or tat or tahap_lab or id_spesimen or cari_lab %}<a href="/rawat-jalan?tampilan=laboratorium" class="text-ui-on-selection underline">Reset filter</a>{% endif %}
   </form>
   {% endif %}
   {% include "partials/tabel_worklist_laboratorium.html" %}

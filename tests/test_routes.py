@@ -1959,6 +1959,21 @@ def test_label_spesimen_otomatis_hanya_setelah_diterima(env):
     diterima = admin.get(base).text
     assert "ID diverifikasi saat penerimaan" in diterima
     assert 'data-pindai-spesimen' in diterima
+    worklist = "/rawat-jalan?tampilan=laboratorium"
+    fragmen = "/rawat-jalan/tabel?tampilan=laboratorium"
+    ditemukan = admin.get(f"{worklist}&id_spesimen={id_darah}&tahap_lab=mulai_proses")
+    assert ditemukan.status_code == 200 and f'id="worklist-lab-{darah}"' in ditemukan.text
+    assert f'id="worklist-lab-{urine}"' not in ditemukan.text and f"id_spesimen={id_darah}" in ditemukan.text
+    kosong = admin.get(f"{fragmen}&id_spesimen=772609511309")
+    assert kosong.status_code == 200 and "tidak ditemukan pada pesanan aktif" in kosong.text
+    assert dokter.get(f"{fragmen}&id_spesimen={id_darah}").status_code == 403
+    for istilah, jumlah in ((id_darah.lower(), 1), ("RM-000001", 2), (f"#{darah}", 1), ("Santoso Budi", 2)):
+        hasil_cari = admin.get(fragmen, params={"tampilan": "laboratorium", "cari_lab": istilah})
+        assert hasil_cari.status_code == 200 and hasil_cari.text.count('id="worklist-lab-') == jumlah
+        assert f'id="worklist-lab-{darah}"' in hasil_cari.text
+        assert f'Permintaan #{darah}' in hasil_cari.text and "cari_lab=" in hasil_cari.text
+    assert admin.get(fragmen, params={"tampilan": "laboratorium", "cari_lab": id_darah, "tahap_lab": "isi_hasil"}).text.count('id="worklist-lab-') == 0
+    assert dokter.get(fragmen, params={"tampilan": "laboratorium", "cari_lab": "Budi"}).status_code == 403
     siap = admin.get(label).text
     assert siap.count("<svg") == 1 and f'aria-label="Barcode {id_darah}"' in siap
     assert f"<strong>{id_darah}</strong>" in siap and "· Darah kapiler</span>" in siap and id_urine in siap

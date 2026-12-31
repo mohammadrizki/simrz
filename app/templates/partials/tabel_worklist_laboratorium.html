@@ -5,6 +5,7 @@
   {%- if unit_id is not none -%}{%- set parameter = dict(parameter, unit_id=unit_id) -%}{%- endif -%}
   {%- if tat -%}{%- set parameter = dict(parameter, tat=tat) -%}{%- endif -%}
   {%- if tahap_lab -%}{%- set parameter = dict(parameter, tahap_lab=tahap_lab) -%}{%- endif -%}
+  {%- if cari_lab -%}{%- set parameter = dict(parameter, cari_lab=cari_lab) -%}{%- elif id_spesimen -%}{%- set parameter = dict(parameter, id_spesimen=id_spesimen) -%}{%- endif -%}
   {{- path -}}?{{ parameter|urlencode }}
 {%- endmacro %}
 <section id="tabel-worklist-laboratorium" class="overflow-hidden rounded-xl border border-ui-line bg-ui-content"
@@ -33,7 +34,7 @@
             {% else %}<span class="block text-xs font-normal text-ui-muted">{{ row.no_kunjungan or ('Kunjungan #' ~ row.kunjungan_id) }}</span>{% endif %}
           </th>
           <td class="p-3">{{ row.unit }}{% if row.tempat_tidur %} · {{ row.tempat_tidur }}{% endif %}<span class="block text-xs text-ui-muted">{{ row.lokasi }}</span></td>
-          <td class="p-3">{{ row.pemeriksaan }}</td>
+          <td class="p-3">{{ row.pemeriksaan }}<span class="block text-xs text-ui-muted">Permintaan #{{ row.id }}</span>{% if row.id_spesimen %}<span class="block font-mono text-xs text-ui-muted">{{ row.id_spesimen }}</span>{% endif %}</td>
           <td class="p-3">{{ waktu_kunjungan(row.dibuat_at) }}</td>
           <td class="p-3">
             {{ 'Hasil kritis · belum dikonfirmasi' if row.kritis_terbuka else row.status|capitalize }}
@@ -56,7 +57,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="p-3 text-ui-muted">Tidak ada pesanan laboratorium aktif dalam cakupan ini.</td></tr>
+        <tr><td colspan="7" class="p-3 text-ui-muted">{% if cari_lab %}Tidak ada pesanan aktif yang cocok dengan “{{ cari_lab }}” dalam filter ini.{% elif id_spesimen %}ID spesimen {{ id_spesimen }} tidak ditemukan pada pesanan aktif dalam filter ini.{% else %}Tidak ada pesanan laboratorium aktif dalam cakupan ini.{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
